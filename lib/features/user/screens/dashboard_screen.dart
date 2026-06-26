@@ -199,27 +199,12 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
     try {
       final authService = getIt<AuthService>();
       final userId = authService.currentUser?['id'];
-      
-      // FIX: Debug print untuk lihat user_id yang dikirim
-      debugPrint('🔍 Dashboard Loading - User ID: $userId');
-      
-      if (userId == null) {
-        debugPrint('❌ User ID NULL - Session mungkin expired');
-        return;
-      }
+      if (userId == null) return;
 
-      final url = '${ApiEndpoints.baseApi}/transaksi?user_id=$userId';
-      debugPrint('📡 Fetch URL: $url');
-      
-      final response = await http.get(Uri.parse(url));
-      
-      debugPrint('📊 Response Code: ${response.statusCode}');
-      debugPrint('📦 Response Body: ${response.body}');
+      final response = await http.get(Uri.parse('${ApiEndpoints.baseApi}/transaksi?user_id=$userId'));
       
       if (response.statusCode == 200) {
         final List<dynamic> dataJson = jsonDecode(response.body);
-        debugPrint('✅ Data Loaded: ${dataJson.length} transaksi');
-        
         if (mounted) {
           setState(() {
             _riwayatTransaksi = dataJson.map((e) => e as Map<String, dynamic>).toList();
@@ -262,12 +247,8 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
             }
           });
         }
-      } else {
-        debugPrint('❌ API Error: ${response.statusCode}');
       }
-    } catch (e) {
-      debugPrint('❌ Exception Loading Data: $e');
-    }
+    } catch (e) {}
   }
 
   void _startTimer() {
@@ -341,14 +322,7 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
             child: Center(child: Text(number, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold))),
           ),
           const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              text,
-              style: const TextStyle(fontSize: 15, color: Color(0xFF444444)),
-              overflow: TextOverflow.visible,
-              softWrap: true,
-            ),
-          ),
+          Expanded(child: Text(text, style: const TextStyle(fontSize: 15, color: Color(0xFF444444)))),
         ],
       ),
     );
@@ -433,7 +407,7 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
                 width: double.infinity,
                 child: ElevatedButton(
                   onPressed: () => Navigator.pop(context),
-                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFF1F5F9), padding: const EdgeInsets.symmetric(vertical: 16), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)), elevation: 0),
+                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFF1F5F9), padding: const EdgeInsets.symmetric(vertical: 16), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)), elevation: 0),
                   child: const Text('Tutup', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF64748B))),
                 ),
               )
@@ -540,7 +514,7 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
       
       final minutes = (totalSeconds ~/ 60).toString().padLeft(2, '0');
       final seconds = (totalSeconds % 60).toString().padLeft(2, '0');
-      timerText = ' • $minutes:$seconds';
+      timerText = ' • Sisa waktu: $minutes:$seconds';
     }
 
     String subtitleText = isPending ? 'Order ID: $id$timerText' : date;
@@ -564,15 +538,7 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(color: iconBgColor, borderRadius: BorderRadius.circular(12)),
-            child: Icon(
-              isSuccess ? Icons.water_drop : (isPending ? Icons.hourglass_bottom : Icons.close),
-              color: iconColor,
-              size: 20
-            ),
-          ),
+          Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: iconBgColor, borderRadius: BorderRadius.circular(12)), child: Icon(isSuccess ? Icons.water_drop : (isPending ? Icons.credit_card : Icons.cancel), color: iconColor)),
           const SizedBox(width: 16),
           Expanded(
             child: Column(
@@ -580,59 +546,25 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
               children: [
                 Text('Isi Ulang $volume ml', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF1E293B))),
                 const SizedBox(height: 4),
-                Flexible(
-                  child: Text(
-                    subtitleText,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: isPending && id == _pendingOrderId ? const Color(0xFFEF4444) : const Color(0xFF64748B),
-                      fontWeight: isPending && id == _pendingOrderId ? FontWeight.bold : FontWeight.normal,
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                    maxLines: 1,
-                  ),
-                ),
+                Text(subtitleText, style: TextStyle(fontSize: 12, color: isPending && id == _pendingOrderId ? const Color(0xFFEF4444) : const Color(0xFF64748B), fontWeight: isPending && id == _pendingOrderId ? FontWeight.bold : FontWeight.normal)),
                 
-                // ✅ FIX: Gunakan SingleChildScrollView agar text tidak overflow
                 if (isPending && id == _pendingOrderId) ...[
                   const SizedBox(height: 8),
                   GestureDetector(
                     onTap: () => _lanjutkanPembayaran(code), 
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF2563EB).withOpacity(0.1),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: const [
-                          Icon(Icons.payment, size: 13, color: Color(0xFF2563EB)),
-                          SizedBox(width: 6),
-                          Text('Bayar', style: TextStyle(color: Color(0xFF2563EB), fontWeight: FontWeight.bold, fontSize: 12)),
-                        ],
-                      ),
+                    child: Row(
+                      children: const [
+                        Text('Bayar sekarang', style: TextStyle(color: Color(0xFF2563EB), fontWeight: FontWeight.bold, fontSize: 13)),
+                        SizedBox(width: 4),
+                        Icon(Icons.arrow_forward, size: 14, color: Color(0xFF2563EB)),
+                      ],
                     ),
                   ),
                 ] else if (isSuccess && !isUsed && code != '-' && code != 'null') ...[
                   const SizedBox(height: 8),
                   GestureDetector(
-                    onTap: () => _showKlaimModal(context, code, volume),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF6D28D9).withOpacity(0.1),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: const [
-                          Icon(Icons.qr_code_2, size: 13, color: Color(0xFF6D28D9)),
-                          SizedBox(width: 6),
-                          Text('Pakai', style: TextStyle(color: Color(0xFF6D28D9), fontWeight: FontWeight.bold, fontSize: 12)),
-                        ],
-                      ),
-                    ),
+                    onTap: () => _showKlaimModal(context, code, volume), 
+                    child: Row(children: const [Text('Pakai Voucher', style: TextStyle(color: Color(0xFF6D28D9), fontWeight: FontWeight.bold, fontSize: 13)), SizedBox(width: 4), Icon(Icons.qr_code_scanner, size: 14, color: Color(0xFF6D28D9))]),
                   ),
                 ]
               ],
@@ -643,11 +575,7 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
             children: [
               Text(amount, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF1E293B))),
               const SizedBox(height: 6),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(color: statusBgColor, borderRadius: BorderRadius.circular(20)),
-                child: Text(displayStatus, style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: statusColor)),
-              ),
+              Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6), decoration: BoxDecoration(color: statusBgColor, borderRadius: BorderRadius.circular(20)), child: Text(displayStatus, style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: statusColor))),
               
               if (isSuccess && code != '-' && code != 'null') ...[
                 const SizedBox(height: 6),
@@ -658,7 +586,7 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
                     borderRadius: BorderRadius.circular(20),
                   ),
                   child: Text(
-                    isUsed ? 'Dipakai' : 'Belum',
+                    isUsed ? 'Sudah Dipakai' : 'Belum Dipakai',
                     style: TextStyle(
                       fontSize: 10,
                       fontWeight: FontWeight.bold,
