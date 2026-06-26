@@ -199,12 +199,27 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
     try {
       final authService = getIt<AuthService>();
       final userId = authService.currentUser?['id'];
-      if (userId == null) return;
+      
+      // FIX: Debug print untuk lihat user_id yang dikirim
+      debugPrint('🔍 Dashboard Loading - User ID: $userId');
+      
+      if (userId == null) {
+        debugPrint('❌ User ID NULL - Session mungkin expired');
+        return;
+      }
 
-      final response = await http.get(Uri.parse('${ApiEndpoints.baseApi}/transaksi?user_id=$userId'));
+      final url = '${ApiEndpoints.baseApi}/transaksi?user_id=$userId';
+      debugPrint('📡 Fetch URL: $url');
+      
+      final response = await http.get(Uri.parse(url));
+      
+      debugPrint('📊 Response Code: ${response.statusCode}');
+      debugPrint('📦 Response Body: ${response.body}');
       
       if (response.statusCode == 200) {
         final List<dynamic> dataJson = jsonDecode(response.body);
+        debugPrint('✅ Data Loaded: ${dataJson.length} transaksi');
+        
         if (mounted) {
           setState(() {
             _riwayatTransaksi = dataJson.map((e) => e as Map<String, dynamic>).toList();
@@ -247,8 +262,12 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
             }
           });
         }
+      } else {
+        debugPrint('❌ API Error: ${response.statusCode}');
       }
-    } catch (e) {}
+    } catch (e) {
+      debugPrint('❌ Exception Loading Data: $e');
+    }
   }
 
   void _startTimer() {
