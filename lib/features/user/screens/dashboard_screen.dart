@@ -322,7 +322,14 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
             child: Center(child: Text(number, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold))),
           ),
           const SizedBox(width: 10),
-          Expanded(child: Text(text, style: const TextStyle(fontSize: 15, color: Color(0xFF444444)))),
+          Expanded(
+            child: Text(
+              text,
+              style: const TextStyle(fontSize: 15, color: Color(0xFF444444)),
+              overflow: TextOverflow.visible,
+              softWrap: true,
+            ),
+          ),
         ],
       ),
     );
@@ -407,7 +414,7 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
                 width: double.infinity,
                 child: ElevatedButton(
                   onPressed: () => Navigator.pop(context),
-                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFF1F5F9), padding: const EdgeInsets.symmetric(vertical: 16), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFF1F5F9), padding: const EdgeInsets.symmetric(vertical: 16), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)), elevation: 0),
                   child: const Text('Tutup', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF64748B))),
                 ),
               )
@@ -538,7 +545,15 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: iconBgColor, borderRadius: BorderRadius.circular(12)), child: Icon(isSuccess ? Icons.water_drop : (isPending ? Icons.hourglass_top : Icons.close), color: iconColor, size: 18)),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: iconBgColor, borderRadius: BorderRadius.circular(12)),
+            child: Icon(
+              isSuccess ? Icons.water_drop : (isPending ? Icons.hourglass_bottom : Icons.close),
+              color: iconColor,
+              size: 20
+            ),
+          ),
           const SizedBox(width: 16),
           Expanded(
             child: Column(
@@ -546,7 +561,18 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
               children: [
                 Text('Isi Ulang $volume ml', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF1E293B))),
                 const SizedBox(height: 4),
-                Text(subtitleText, style: TextStyle(fontSize: 12, color: isPending && id == _pendingOrderId ? const Color(0xFFEF4444) : const Color(0xFF64748B), fontWeight: isPending && id == _pendingOrderId ? FontWeight.bold : FontWeight.normal)),
+                Flexible(
+                  child: Text(
+                    subtitleText,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: isPending && id == _pendingOrderId ? const Color(0xFFEF4444) : const Color(0xFF64748B),
+                      fontWeight: isPending && id == _pendingOrderId ? FontWeight.bold : FontWeight.normal,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                    maxLines: 1,
+                  ),
+                ),
                 
                 // ✅ FIX: Gunakan SingleChildScrollView agar text tidak overflow
                 if (isPending && id == _pendingOrderId) ...[
@@ -598,7 +624,11 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
             children: [
               Text(amount, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF1E293B))),
               const SizedBox(height: 6),
-              Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6), decoration: BoxDecoration(color: statusBgColor, borderRadius: BorderRadius.circular(20)), child: Text(displayStatus, style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: statusColor))),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(color: statusBgColor, borderRadius: BorderRadius.circular(20)),
+                child: Text(displayStatus, style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: statusColor)),
+              ),
               
               if (isSuccess && code != '-' && code != 'null') ...[
                 const SizedBox(height: 6),
