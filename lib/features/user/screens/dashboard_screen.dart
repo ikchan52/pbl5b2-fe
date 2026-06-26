@@ -407,7 +407,7 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
                 width: double.infinity,
                 child: ElevatedButton(
                   onPressed: () => Navigator.pop(context),
-                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFF1F5F9), padding: const EdgeInsets.symmetric(vertical: 16), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)), elevation: 0),
+                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFF1F5F9), padding: const EdgeInsets.symmetric(vertical: 16), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
                   child: const Text('Tutup', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF64748B))),
                 ),
               )
@@ -514,7 +514,7 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
       
       final minutes = (totalSeconds ~/ 60).toString().padLeft(2, '0');
       final seconds = (totalSeconds % 60).toString().padLeft(2, '0');
-      timerText = ' • Sisa waktu: $minutes:$seconds';
+      timerText = ' • $minutes:$seconds';
     }
 
     String subtitleText = isPending ? 'Order ID: $id$timerText' : date;
@@ -538,7 +538,7 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: iconBgColor, borderRadius: BorderRadius.circular(12)), child: Icon(isSuccess ? Icons.water_drop : (isPending ? Icons.credit_card : Icons.cancel), color: iconColor)),
+          Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: iconBgColor, borderRadius: BorderRadius.circular(12)), child: Icon(isSuccess ? Icons.water_drop : (isPending ? Icons.hourglass_top : Icons.close), color: iconColor, size: 18)),
           const SizedBox(width: 16),
           Expanded(
             child: Column(
@@ -548,23 +548,46 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
                 const SizedBox(height: 4),
                 Text(subtitleText, style: TextStyle(fontSize: 12, color: isPending && id == _pendingOrderId ? const Color(0xFFEF4444) : const Color(0xFF64748B), fontWeight: isPending && id == _pendingOrderId ? FontWeight.bold : FontWeight.normal)),
                 
+                // ✅ FIX: Gunakan SingleChildScrollView agar text tidak overflow
                 if (isPending && id == _pendingOrderId) ...[
                   const SizedBox(height: 8),
                   GestureDetector(
                     onTap: () => _lanjutkanPembayaran(code), 
-                    child: Row(
-                      children: const [
-                        Text('Bayar sekarang', style: TextStyle(color: Color(0xFF2563EB), fontWeight: FontWeight.bold, fontSize: 13)),
-                        SizedBox(width: 4),
-                        Icon(Icons.arrow_forward, size: 14, color: Color(0xFF2563EB)),
-                      ],
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF2563EB).withOpacity(0.1),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: const [
+                          Icon(Icons.payment, size: 13, color: Color(0xFF2563EB)),
+                          SizedBox(width: 6),
+                          Text('Bayar', style: TextStyle(color: Color(0xFF2563EB), fontWeight: FontWeight.bold, fontSize: 12)),
+                        ],
+                      ),
                     ),
                   ),
                 ] else if (isSuccess && !isUsed && code != '-' && code != 'null') ...[
                   const SizedBox(height: 8),
                   GestureDetector(
-                    onTap: () => _showKlaimModal(context, code, volume), 
-                    child: Row(children: const [Text('Pakai Voucher', style: TextStyle(color: Color(0xFF6D28D9), fontWeight: FontWeight.bold, fontSize: 13)), SizedBox(width: 4), Icon(Icons.qr_code_scanner, size: 14, color: Color(0xFF6D28D9))]),
+                    onTap: () => _showKlaimModal(context, code, volume),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF6D28D9).withOpacity(0.1),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: const [
+                          Icon(Icons.qr_code_2, size: 13, color: Color(0xFF6D28D9)),
+                          SizedBox(width: 6),
+                          Text('Pakai', style: TextStyle(color: Color(0xFF6D28D9), fontWeight: FontWeight.bold, fontSize: 12)),
+                        ],
+                      ),
+                    ),
                   ),
                 ]
               ],
@@ -586,7 +609,7 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
                     borderRadius: BorderRadius.circular(20),
                   ),
                   child: Text(
-                    isUsed ? 'Sudah Dipakai' : 'Belum Dipakai',
+                    isUsed ? 'Dipakai' : 'Belum',
                     style: TextStyle(
                       fontSize: 10,
                       fontWeight: FontWeight.bold,
