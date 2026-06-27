@@ -19,8 +19,6 @@ class DashboardScreen extends StatefulWidget {
 class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingObserver {
   List<Map<String, dynamic>> _riwayatTransaksi = [];
   
-  final bool _isLoading = false; 
-  
   Timer? _timer;
   Duration _remainingTime = Duration.zero;
   String? _pendingOrderId;
@@ -68,8 +66,11 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
       if (mounted) {
         setState(() => _isNavigatingToMidtrans = false);
       }
+      _loadRiwayatDariServer();
+      
+      // Memberi jeda ekstra untuk backend memproses webhook
       if (_pendingOrderId != null) {
-        Future.delayed(const Duration(seconds: 1), () {
+        Future.delayed(const Duration(seconds: 3), () {
           if (mounted) _triggerSync();
         });
       }
@@ -132,8 +133,7 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
             );
           }
         } else if (status == 'pending') {
-          final String paymentType = data['payment_type'] ?? 'Belum Dipilih';
-          await _updatePendingStatusDiServer(orderId, paymentType, data);
+          await _updatePendingStatusDiServer(orderId, data['payment_type'] ?? 'Pending', data);
         } else if (status == 'expire' || status == 'cancel' || status == 'deny') {
           await _batalkanTransaksiKeServer(orderId);
           if (mounted) {
@@ -205,19 +205,48 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
       
       if (response.statusCode == 200) {
         final List<dynamic> dataJson = jsonDecode(response.body);
+        debugPrint("[DEBUG DATA] API Response: $dataJson"); 
+        
         if (mounted) {
           setState(() {
             _riwayatTransaksi = dataJson.map((e) => e as Map<String, dynamic>).toList();
             
+            _riwayatTransaksi.removeWhere((trx) => trx['status'] == 'Pending' && trx['method'].toString().toLowerCase().contains('belum'));
+            
             for (var i = 0; i < _riwayatTransaksi.length; i++) {
+              if (_riwayatTransaksi[i]['date'] != null) {
+                try {
+                  String dateStr = _riwayatTransaksi[i]['date'].toString();
+                  if (!dateStr.contains(RegExp(r'(Jan|Feb|Mar|Apr|Mei|Jun|Jul|Ags|Sep|Okt|Nov|Des)'))) { 
+                    if (!dateStr.endsWith('Z') && !dateStr.contains('+')) {
+                      dateStr = dateStr.replaceAll(' ', 'T') + 'Z';
+                    } else if (dateStr.contains('T') && !dateStr.endsWith('Z') && !dateStr.contains('+')) {
+                      dateStr = dateStr + 'Z';
+                    }
+                    
+                    DateTime localDate = DateTime.parse(dateStr).toLocal();
+                    
+                    final months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Ags', 'Sep', 'Okt', 'Nov', 'Des'];
+                    String day = localDate.day.toString().padLeft(2, '0');
+                    String month = months[localDate.month - 1];
+                    String year = localDate.year.toString();
+                    String hour = localDate.hour.toString().padLeft(2, '0');
+                    String minute = localDate.minute.toString().padLeft(2, '0');
+                    
+                    _riwayatTransaksi[i]['date'] = '$day $month $year, $hour:$minute';
+                  }
+                } catch (e) {
+                  // Abaikan kalau string gagal diparse
+                }
+              }
+
+              if (_riwayatTransaksi[i]['status'] == 'Berhasil') continue;
+              
               final id = _riwayatTransaksi[i]['id'].toString();
               if (_deadOrderIds.contains(id)) {
                 _riwayatTransaksi[i]['status'] = 'Gagal';
               }
-              
-              if (_riwayatTransaksi[i]['status'] == 'Pending' && _riwayatTransaksi[i]['method'].toString().toLowerCase().contains('belum')) {
-                _riwayatTransaksi[i]['status'] = 'Gagal';
-              }
+              // Blok kode 'expiry_time' yang merusak tanggal udah gue hapus total dari sini!
             }
 
             final pendingTrx = _riwayatTransaksi.firstWhere(
@@ -236,7 +265,7 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
                 int expiryMs = expiryVal is int ? expiryVal : int.tryParse(expiryVal.toString()) ?? 0;
                 
                 if (expiryMs > 0) {
-                  _deadline = DateTime.fromMillisecondsSinceEpoch(expiryMs).add(const Duration(seconds: 7));
+                  _deadline = DateTime.fromMillisecondsSinceEpoch(expiryMs).add(const Duration(seconds: 10));
                   _startTimer();
                 }
               }
@@ -258,36 +287,25 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
         final now = DateTime.now();
         Duration diff = _deadline!.difference(now);
         
-        // --- FIX BOM ZONA WAKTU (480 MENIT / 8 JAM) ---
-        // Karena MySQL ngirim timestamp +8 Jam ke HP, kita potong paksa di sini
-        // biar balik jadi normal 59 detik.
-        if (diff.inHours >= 7) {
-          diff = diff - const Duration(hours: 8);
-        }
+        if (diff.inHours >= 7) diff = diff - const Duration(hours: 8);
         
-        // FIX REM PAKEM: Stop di 0, gak boleh kebablasan sampai minus
-        if (diff.isNegative || diff.inSeconds <= 0) {
+        if (diff.isNegative) {
           timer.cancel();
           if (mounted) {
             String? expiredOrderId = _pendingOrderId;
-
             setState(() {
               _remainingTime = Duration.zero;
               if (_pendingOrderId != null) {
                 _deadOrderIds.add(_pendingOrderId!); 
-                
                 final index = _riwayatTransaksi.indexWhere((trx) => trx['id'] == _pendingOrderId);
-                if (index != -1) {
-                  _riwayatTransaksi[index]['status'] = 'Gagal';
+                if (index != -1 && _riwayatTransaksi[index]['status'] != 'Berhasil') {
+                   _riwayatTransaksi[index]['status'] = 'Gagal';
                 }
               }
               _pendingOrderId = null;
               _deadline = null;
             });
-            
-            if (expiredOrderId != null) {
-              _batalkanTransaksiKeServer(expiredOrderId, refresh: false);
-            }
+            if (expiredOrderId != null) _batalkanTransaksiKeServer(expiredOrderId, refresh: false);
           }
         } else {
           if (mounted) setState(() => _remainingTime = diff);
@@ -305,9 +323,7 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
         body: jsonEncode({'user_id': authService.currentUser?['id'] ?? 1, 'id': orderId, 'status': 'failed'}),
       );
       if (refresh) _loadRiwayatDariServer();
-    } catch (e) {
-      if (refresh) _loadRiwayatDariServer(); 
-    }
+    } catch (e) {}
   }
 
   Widget _buildInstructionItem(String number, String text) {
@@ -334,84 +350,86 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
       isScrollControlled: true, 
       backgroundColor: Colors.transparent,
       builder: (context) {
-        return Container(
-          padding: const EdgeInsets.only(top: 16, left: 20, right: 20, bottom: 24),
-          decoration: const BoxDecoration(color: Colors.white, borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 50, height: 5,
-                margin: const EdgeInsets.only(bottom: 20),
-                decoration: BoxDecoration(color: Colors.grey[300], borderRadius: BorderRadius.circular(10)),
-              ),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(vertical: 30, horizontal: 20),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(colors: [Color(0xFF2563EB), Color(0xFFA855F7)], begin: Alignment.topLeft, end: Alignment.bottomRight),
-                  borderRadius: BorderRadius.circular(20),
-                  boxShadow: [BoxShadow(color: const Color(0xFF2563EB).withOpacity(0.3), blurRadius: 15, offset: const Offset(0, 8))],
+        return SingleChildScrollView(
+          child: Container(
+            padding: const EdgeInsets.only(top: 16, left: 20, right: 20, bottom: 24),
+            decoration: const BoxDecoration(color: Colors.white, borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 50, height: 5,
+                  margin: const EdgeInsets.only(bottom: 20),
+                  decoration: BoxDecoration(color: Colors.grey[300], borderRadius: BorderRadius.circular(10)),
                 ),
-                child: Column(
-                  children: [
-                    Container(
-                      width: 60, height: 60,
-                      decoration: BoxDecoration(color: Colors.white.withOpacity(0.2), shape: BoxShape.circle),
-                      child: const Icon(Icons.phone_android, color: Colors.white, size: 30),
-                    ),
-                    const SizedBox(height: 15),
-                    Text('Kode Voucher Anda', style: TextStyle(fontSize: 16, color: Colors.white.withOpacity(0.9))),
-                    const SizedBox(height: 5),
-                    Text(code, style: const TextStyle(fontSize: 45, fontWeight: FontWeight.bold, color: Colors.white, letterSpacing: 2)), 
-                    const SizedBox(height: 20),
-                    
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(vertical: 30, horizontal: 20),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(colors: [Color(0xFF2563EB), Color(0xFFA855F7)], begin: Alignment.topLeft, end: Alignment.bottomRight),
+                    borderRadius: BorderRadius.circular(20),
+                    boxShadow: [BoxShadow(color: const Color(0xFF2563EB).withOpacity(0.3), blurRadius: 15, offset: const Offset(0, 8))],
+                  ),
+                  child: Column(
+                    children: [
+                      Container(
+                        width: 60, height: 60,
+                        decoration: BoxDecoration(color: Colors.white.withOpacity(0.2), shape: BoxShape.circle),
+                        child: const Icon(Icons.phone_android, color: Colors.white, size: 30),
                       ),
-                      child: QrImageView(
-                        data: code,
-                        version: QrVersions.auto,
-                        size: 160.0,
-                        errorCorrectionLevel: QrErrorCorrectLevel.M,
+                      const SizedBox(height: 15),
+                      Text('Kode Voucher Anda', style: TextStyle(fontSize: 16, color: Colors.white.withOpacity(0.9))),
+                      const SizedBox(height: 5),
+                      Text(code, style: const TextStyle(fontSize: 45, fontWeight: FontWeight.bold, color: Colors.white, letterSpacing: 2)), 
+                      const SizedBox(height: 20),
+                      
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: QrImageView(
+                          data: code,
+                          version: QrVersions.auto,
+                          size: 160.0,
+                          errorCorrectionLevel: QrErrorCorrectLevel.M,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(height: 20),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(15),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFFFDE7),
-                  borderRadius: BorderRadius.circular(16),
-                  border: const Border(left: BorderSide(color: Color(0xFFFFEB3B), width: 5)),
+                const SizedBox(height: 20),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(15),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFFFDE7),
+                    borderRadius: BorderRadius.circular(16),
+                    border: const Border(left: BorderSide(color: Color(0xFFFFEB3B), width: 5)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Cara Penggunaan', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF333333))),
+                      const SizedBox(height: 15),
+                      _buildInstructionItem('1', 'Arahkan QR Code di atas ke scanner yang ada pada mesin.'),
+                      _buildInstructionItem('2', 'Atau ketikkan langsung kode $code pada keypad mesin.'),
+                      _buildInstructionItem('3', 'Letakkan botol, mesin akan mengisi $volume ml otomatis.'),
+                    ],
+                  ),
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('Cara Penggunaan', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF333333))),
-                    const SizedBox(height: 15),
-                    _buildInstructionItem('1', 'Arahkan QR Code di atas ke scanner yang ada pada mesin.'),
-                    _buildInstructionItem('2', 'Atau ketikkan langsung kode $code pada keypad mesin.'),
-                    _buildInstructionItem('3', 'Letakkan botol, mesin akan mengisi $volume ml otomatis.'),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 24),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: () => Navigator.pop(context),
-                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFF1F5F9), padding: const EdgeInsets.symmetric(vertical: 16), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)), elevation: 0),
-                  child: const Text('Tutup', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF64748B))),
-                ),
-              )
-            ],
+                const SizedBox(height: 24),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    onPressed: () => Navigator.pop(context),
+                    style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFF1F5F9), padding: const EdgeInsets.symmetric(vertical: 16), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)), elevation: 0),
+                    child: const Text('Tutup', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF64748B))),
+                  ),
+                )
+              ],
+            ),
           ),
         );
       }
@@ -503,14 +521,13 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
     bool isPending = status == 'Pending';
     bool isSuccess = status == 'Berhasil' || status == 'Sudah Dipakai';
     bool isUsed = status == 'Sudah Dipakai';
-    bool isMethodSelected = !method.toLowerCase().contains('belum'); 
     
     String displayStatus = isSuccess ? 'Berhasil' : status;
     
     String timerText = '';
-    if (isPending && id == _pendingOrderId && isMethodSelected) {
+    if (isPending && id == _pendingOrderId) {
       int totalSeconds = _remainingTime.inSeconds;
-      if (totalSeconds < 0) totalSeconds = 0; // Lapis baja anti minus
+      if (totalSeconds < 0) totalSeconds = 0; 
       
       final minutes = (totalSeconds ~/ 60).toString().padLeft(2, '0');
       final seconds = (totalSeconds % 60).toString().padLeft(2, '0');
@@ -551,7 +568,7 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
                 if (isPending && id == _pendingOrderId) ...[
                   const SizedBox(height: 8),
                   GestureDetector(
-                    onTap: () => _lanjutkanPembayaran(code), 
+                    onTap: () => _lanjutkanPembayaran(_pendingCode), 
                     child: Row(
                       children: const [
                         Text('Bayar sekarang', style: TextStyle(color: Color(0xFF2563EB), fontWeight: FontWeight.bold, fontSize: 13)),

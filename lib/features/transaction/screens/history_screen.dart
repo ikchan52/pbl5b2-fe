@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../../../core/service_locator.dart';
 import '../../auth/services/auth_service.dart';
-// FIX: Wajib import file api_endpoints lu di sini
 import '../../../core/constants/api_endpoints.dart';
 
 class HistoryScreen extends StatefulWidget {
@@ -38,7 +37,6 @@ class _HistoryScreenState extends State<HistoryScreen> {
         return;
       }
 
-      // FIX JARINGAN: Pakai ApiEndpoints biar otomatis nembak ke Biznet
       final response = await http.get(
         Uri.parse('${ApiEndpoints.transaksiList}?user_id=$userId')
       ).timeout(const Duration(seconds: 15)); 
@@ -52,6 +50,22 @@ class _HistoryScreenState extends State<HistoryScreen> {
             for (var i = 0; i < _riwayatTransaksi.length; i++) {
               if (_riwayatTransaksi[i]['status'] == 'Pending' && _riwayatTransaksi[i]['method'].toString().toLowerCase().contains('belum')) {
                 _riwayatTransaksi[i]['status'] = 'Gagal';
+              }
+
+              // --- FIX FORMAT ZONA WAKTU (SINKRON DENGAN DASHBOARD) ---
+              final expiryVal = _riwayatTransaksi[i]['expiry_time'];
+              int expiryMs = expiryVal is int ? expiryVal : int.tryParse(expiryVal.toString()) ?? 0;
+              if (expiryMs > 0) {
+                DateTime localTime = DateTime.fromMillisecondsSinceEpoch(expiryMs - 57000);
+                
+                final months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Ags', 'Sep', 'Okt', 'Nov', 'Des'];
+                String day = localTime.day.toString().padLeft(2, '0');
+                String month = months[localTime.month - 1];
+                String year = localTime.year.toString();
+                String hour = localTime.hour.toString().padLeft(2, '0');
+                String minute = localTime.minute.toString().padLeft(2, '0');
+                
+                _riwayatTransaksi[i]['date'] = '$day $month $year, $hour:$minute';
               }
             }
 
@@ -68,7 +82,6 @@ class _HistoryScreenState extends State<HistoryScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _isLoading = false);
-        // Biar nggak loading abadi kalau server down/koneksi jelek
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error jaringan: $e'), backgroundColor: Colors.red));
       }
     }
@@ -99,43 +112,42 @@ class _HistoryScreenState extends State<HistoryScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF9FAFB), 
-      appBar: AppBar(
-        backgroundColor: const Color(0xFFF9FAFB),
-        elevation: 0,
-        title: const Text('Histori Transaksi', style: TextStyle(color: Color(0xFF1E293B), fontWeight: FontWeight.w800, fontSize: 22)),
-        iconTheme: const IconThemeData(color: Color(0xFF1E293B)),
-      ),
-      body: Column(
-        children: [
-          _buildSearchAndFilter(),
-          Expanded(
-            child: RefreshIndicator(
-              onRefresh: _loadRiwayatDariServer,
-              child: _isLoading 
-                  ? const Center(child: CircularProgressIndicator(color: Color(0xFF2563EB)))
-                  : _filteredTransaksi.isEmpty
-                      ? _buildEmptyState()
-                      : ListView.builder(
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                          itemCount: _filteredTransaksi.length,
-                          itemBuilder: (context, index) {
-                            final trx = _filteredTransaksi[index];
-                            return _buildTransactionItem(
-                              context,
-                              id: trx['id']?.toString() ?? '-', 
-                              code: trx['code']?.toString() ?? '-', 
-                              date: trx['date']?.toString() ?? '-',
-                              status: trx['status']?.toString() ?? 'Unknown',
-                              amount: trx['amount']?.toString() ?? '-',
-                              volume: trx['volume']?.toString() ?? '-',
-                              method: trx['method']?.toString() ?? 'QRIS', 
-                            );
-                          },
-                        ),
+      backgroundColor: const Color(0xFFF9FAFB),
+      // AppBar dihapus sesuai permintaan
+      body: SafeArea(
+        child: Column(
+          children: [
+            // Tambahin sedikit padding atas buat ngegantiin posisi AppBar yang ilang
+            const SizedBox(height: 20),
+            _buildSearchAndFilter(),
+            Expanded(
+              child: RefreshIndicator(
+                onRefresh: _loadRiwayatDariServer,
+                child: _isLoading 
+                    ? const Center(child: CircularProgressIndicator(color: Color(0xFF2563EB)))
+                    : _filteredTransaksi.isEmpty
+                        ? _buildEmptyState()
+                        : ListView.builder(
+                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                            itemCount: _filteredTransaksi.length,
+                            itemBuilder: (context, index) {
+                              final trx = _filteredTransaksi[index];
+                              return _buildTransactionItem(
+                                context,
+                                id: trx['id']?.toString() ?? '-', 
+                                code: trx['code']?.toString() ?? '-', 
+                                date: trx['date']?.toString() ?? '-',
+                                status: trx['status']?.toString() ?? 'Unknown',
+                                amount: trx['amount']?.toString() ?? '-',
+                                volume: trx['volume']?.toString() ?? '-',
+                                method: trx['method']?.toString() ?? 'QRIS', 
+                              );
+                            },
+                          ),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

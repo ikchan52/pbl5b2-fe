@@ -14,12 +14,14 @@ class PembayaranScreen extends StatefulWidget {
   State<PembayaranScreen> createState() => _PembayaranScreenState();
 }
 
-class _PembayaranScreenState extends State<PembayaranScreen> {
+class _PembayaranScreenState extends State<PembayaranScreen> with WidgetsBindingObserver {
   MidtransSDK? _midtrans;
   bool _isProcessing = false;
   bool _isCheckingStatus = false; 
   
   bool _isPrefetching = false;
+  bool _hasClickedPay = false; 
+  bool _isTransactionFinalized = false; // Penanda kalau transaksi udah fix dapet status
 
   String? _currentOrderId;
   String? _currentSnapToken; 
@@ -30,6 +32,7 @@ class _PembayaranScreenState extends State<PembayaranScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this); 
     _initMidtransSDK();
   }
 
@@ -52,7 +55,16 @@ class _PembayaranScreenState extends State<PembayaranScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this); 
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    super.didChangeAppLifecycleState(state);
+    if (state == AppLifecycleState.resumed && _hasClickedPay) {
+      _triggerSync();
+    }
   }
 
   void _triggerSync() {
@@ -74,13 +86,13 @@ class _PembayaranScreenState extends State<PembayaranScreen> {
 
     _midtrans?.setTransactionFinishedCallback((result) {
       if (mounted) {
-        // Panggil verifikasi API buat nentuin user lanjut kemana
         _triggerSync();
       }
     });
   }
 
   Future<void> _hapusDraftTransaksi({bool goToGagal = false}) async {
+    _isTransactionFinalized = true; // Kunci biar PopScope ngga ngirim request hapus dobel
     try {
       await http.post(
         Uri.parse('${ApiEndpoints.baseApi}/transaksi/hapus'),
@@ -99,6 +111,7 @@ class _PembayaranScreenState extends State<PembayaranScreen> {
   }
 
   Future<void> _savePendingToDBAndGoToDashboard(Map<String, dynamic>? midtransData) async {
+    _isTransactionFinalized = true; // Udah masuk pending (udah milih metode), kunci transaksi
     String? midtransTxTime;
     String method = 'Belum Dipilih';
     
@@ -137,7 +150,7 @@ class _PembayaranScreenState extends State<PembayaranScreen> {
         body: jsonEncode(bodyData),
       ).timeout(const Duration(seconds: 10));
     } catch (e) {
-      debugPrint("Background save failed, but user is already on dashboard: $e");
+      debugPrint("Background save failed: $e");
     }
   }
 
@@ -164,6 +177,7 @@ class _PembayaranScreenState extends State<PembayaranScreen> {
         final status = data['transaction_status'];
 
         if (status == 'settlement' || status == 'capture' || status == 'success') {
+          _isTransactionFinalized = true; // Transaksi sukses, kunci!
           final String paymentType = data['payment_type'] ?? 'QRIS';
           
           try {
@@ -193,12 +207,9 @@ class _PembayaranScreenState extends State<PembayaranScreen> {
             );
           }
         } else if (status == 'pending') {
-          // --- FIX TAHAP 1 ---
-          // Cek apakah user udah milih metode bayar (misal Gopay, dll)
           if (data['payment_type'] != null) {
             _savePendingToDBAndGoToDashboard(data);
           } else {
-            // Kalau belum milih (Batal di Tahap 1), matikan loading & biarkan di layar Pembayaran
             setState(() { _isProcessing = false; _isCheckingStatus = false; });
           }
         } else if (status == 'expire' || status == 'cancel' || status == 'deny') {
@@ -207,9 +218,6 @@ class _PembayaranScreenState extends State<PembayaranScreen> {
           setState(() { _isProcessing = false; _isCheckingStatus = false; });
         }
       } else if (response.statusCode == 404) {
-        // --- FIX TAHAP 1 ---
-        // Kalau user nutup Snap sebelum milih metode, API Midtrans bakal return 404.
-        // Dulu lu hapus transaksi & lempar ke Dashboard. Sekarang kita stop aja loadingnya.
         setState(() { _isProcessing = false; _isCheckingStatus = false; });
       } else {
         setState(() { _isProcessing = false; _isCheckingStatus = false; });
@@ -258,6 +266,7 @@ class _PembayaranScreenState extends State<PembayaranScreen> {
 
   Future<void> _mulaiPembayaran(String amount, String volume) async {
     if (_currentSnapToken != null) {
+      setState(() => _hasClickedPay = true); 
       _midtrans?.setTransactionFinishedCallback((result) {
         if (mounted) _triggerSync();
       });
@@ -306,6 +315,7 @@ class _PembayaranScreenState extends State<PembayaranScreen> {
         } catch (e) {}
 
         if (mounted) {
+          setState(() => _hasClickedPay = true); 
           _midtrans?.setTransactionFinishedCallback((result) {
             if (mounted) _triggerSync();
           });
@@ -333,118 +343,127 @@ class _PembayaranScreenState extends State<PembayaranScreen> {
     final String rawPrice = _price;
     final String displayPrice = rawPrice.replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (match) => '.');
 
-    return Scaffold(
-      backgroundColor: const Color(0xFFF9FAFB),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 30),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  width: double.infinity, padding: const EdgeInsets.all(32),
-                  decoration: BoxDecoration(
-                    color: Colors.white, 
-                    borderRadius: BorderRadius.circular(20), 
-                    boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 25, offset: const Offset(0, 10))],
-                    border: Border.all(color: const Color(0xFFF1F5F9))
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            width: 44, height: 44, 
-                            decoration: BoxDecoration(color: const Color(0xFFEFF6FF), borderRadius: BorderRadius.circular(12)), 
-                            child: const Icon(Icons.credit_card, color: Color(0xFF2563EB))
-                          ),
-                          const SizedBox(width: 16),
-                          const Text('Ringkasan Pembayaran', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF1E293B))),
-                        ],
-                      ),
-                      const SizedBox(height: 24),
-                      Container(
-                        padding: const EdgeInsets.all(20), 
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFCFCFD),
-                          border: Border.all(color: const Color(0xFFF1F5F9)), 
-                          borderRadius: BorderRadius.circular(16)
-                        ),
-                        child: Column(
+    return PopScope(
+      canPop: true,
+      onPopInvoked: (didPop) {
+        // Pokoknya selama transaksi belom dikonfirmasi (belum dapet payment_type dll)
+        // Kalau layar ini dipop (misal user neken tombol back atau batal), HAPUS draft-nya!
+        if (!_isTransactionFinalized && _currentOrderId != null) {
+          http.post(
+            Uri.parse('${ApiEndpoints.baseApi}/transaksi/hapus'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'id': _currentOrderId}),
+          ).catchError((_) => http.Response('', 500)); 
+        }
+      },
+      child: Scaffold(
+        backgroundColor: const Color(0xFFF9FAFB),
+        body: SafeArea(
+          child: SingleChildScrollView(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 30),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: double.infinity, padding: const EdgeInsets.all(32),
+                    decoration: BoxDecoration(
+                      color: Colors.white, 
+                      borderRadius: BorderRadius.circular(20), 
+                      boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 25, offset: const Offset(0, 10))],
+                      border: Border.all(color: const Color(0xFFF1F5F9))
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
                           children: [
-                            Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [const Text('Volume Air', style: TextStyle(color: Color(0xFF64748B), fontSize: 15)), Text('$_volume ml', style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF1E293B)))]),
-                            const Padding(padding: EdgeInsets.symmetric(vertical: 12.0), child: Divider(color: Color(0xFFF1F5F9))),
-                            Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [const Text('Total Pembayaran', style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF1E293B), fontSize: 15)), Text('Rp $displayPrice', style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF2563EB), fontSize: 20))]),
+                            Container(
+                              width: 44, height: 44, 
+                              decoration: BoxDecoration(color: const Color(0xFFEFF6FF), borderRadius: BorderRadius.circular(12)), 
+                              child: const Icon(Icons.credit_card, color: Color(0xFF2563EB))
+                            ),
+                            const SizedBox(width: 16),
+                            const Text('Ringkasan Pembayaran', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF1E293B))),
                           ],
                         ),
-                      ),
-                      const SizedBox(height: 24),
-                      Container(
-                        padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: const Color(0xFFF0F9FF), border: Border.all(color: const Color(0xFFBAE6FD)), borderRadius: BorderRadius.circular(12)),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: const [
-                            Icon(Icons.info_outline, color: Color(0xFF2563EB), size: 18), 
-                            SizedBox(width: 12),
-                            Expanded(child: Text('Anda akan diarahkan ke halaman Midtrans untuk memilih metode pembayaran.', style: TextStyle(color: Color(0xFF1E293B), fontSize: 14, height: 1.4))),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 32),
-                      
-                      Container(
-                        width: double.infinity,
-                        height: 58,
-                        decoration: BoxDecoration(
-                          gradient: !_isProcessing ? const LinearGradient(colors: [Color(0xFF2563EB), Color(0xFFA855F7)]) : null,
-                          color: _isProcessing ? const Color(0xFFCBD5E1) : null,
-                          borderRadius: BorderRadius.circular(12),
-                          boxShadow: !_isProcessing ? [BoxShadow(color: const Color(0xFF2563EB).withOpacity(0.2), blurRadius: 15, offset: const Offset(0, 6))] : null,
-                        ),
-                        child: ElevatedButton(
-                          onPressed: _isProcessing ? null : () {
-                            _mulaiPembayaran(displayPrice, _volume);
-                          },
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.transparent,
-                            shadowColor: Colors.transparent,
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))
+                        const SizedBox(height: 24),
+                        Container(
+                          padding: const EdgeInsets.all(20), 
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFCFCFD),
+                            border: Border.all(color: const Color(0xFFF1F5F9)), 
+                            borderRadius: BorderRadius.circular(16)
                           ),
-                          child: _isProcessing 
-                            ? const SizedBox(height: 24, width: 24, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2)) 
-                            : const Text('Lanjut ke Pembayaran  >', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white)),
-                        ),
-                      ),
-                      
-                      const SizedBox(height: 12),
-                      
-                      SizedBox(
-                        width: double.infinity,
-                        height: 58,
-                        child: ElevatedButton(
-                          onPressed: () {
-                             if (_currentOrderId != null && !_isProcessing) {
-                                // Batal sejati: Cuma kehapus transaksinya dan balik ke Dashboard kalau diklik dari tombol ini
-                                _hapusDraftTransaksi();
-                              } else {
-                                Navigator.pop(context);
-                              }
-                          },
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFFEF4444),
-                            elevation: 0,
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                            shadowColor: const Color(0xFFEF4444).withOpacity(0.2),
+                          child: Column(
+                            children: [
+                              Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [const Text('Volume Air', style: TextStyle(color: Color(0xFF64748B), fontSize: 15)), Text('$_volume ml', style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF1E293B)))]),
+                              const Padding(padding: EdgeInsets.symmetric(vertical: 12.0), child: Divider(color: Color(0xFFF1F5F9))),
+                              Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [const Text('Total Pembayaran', style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF1E293B), fontSize: 15)), Text('Rp $displayPrice', style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF2563EB), fontSize: 20))]),
+                            ],
                           ),
-                          child: const Text('Batal', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white)),
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: 24),
+                        Container(
+                          padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: const Color(0xFFF0F9FF), border: Border.all(color: const Color(0xFFBAE6FD)), borderRadius: BorderRadius.circular(12)),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: const [
+                              Icon(Icons.info_outline, color: Color(0xFF2563EB), size: 18), 
+                              SizedBox(width: 12),
+                              Expanded(child: Text('Anda akan diarahkan ke halaman Midtrans untuk memilih metode pembayaran.', style: TextStyle(color: Color(0xFF1E293B), fontSize: 14, height: 1.4))),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 32),
+                        
+                        Container(
+                          width: double.infinity,
+                          height: 58,
+                          decoration: BoxDecoration(
+                            gradient: !_isProcessing ? const LinearGradient(colors: [Color(0xFF2563EB), Color(0xFFA855F7)]) : null,
+                            color: _isProcessing ? const Color(0xFFCBD5E1) : null,
+                            borderRadius: BorderRadius.circular(12),
+                            boxShadow: !_isProcessing ? [BoxShadow(color: const Color(0xFF2563EB).withOpacity(0.2), blurRadius: 15, offset: const Offset(0, 6))] : null,
+                          ),
+                          child: ElevatedButton(
+                            onPressed: _isProcessing ? null : () {
+                              _mulaiPembayaran(displayPrice, _volume);
+                            },
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.transparent,
+                              shadowColor: Colors.transparent,
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))
+                            ),
+                            child: _isProcessing 
+                              ? const SizedBox(height: 24, width: 24, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2)) 
+                              : const Text('Lanjut ke Pembayaran  >', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white)),
+                          ),
+                        ),
+                        
+                        const SizedBox(height: 12),
+                        
+                        SizedBox(
+                          width: double.infinity,
+                          height: 58,
+                          child: ElevatedButton(
+                            onPressed: _isProcessing ? null : () {
+                              Navigator.pop(context);
+                            },
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFFEF4444),
+                              elevation: 0,
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                              shadowColor: const Color(0xFFEF4444).withOpacity(0.2),
+                            ),
+                            child: const Text('Batal', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white)),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
