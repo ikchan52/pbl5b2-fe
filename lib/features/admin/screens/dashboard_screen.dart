@@ -16,9 +16,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   final AdminService _adminService = AdminService();
   Map<String, dynamic>? _dashboardData;
   bool _isLoading = true;
-  String? _selectedMachinePercentage;
   
-  // TAMBAHAN: Variabel buat ngelacak slide grafik (0 = Jan-Jun, 1 = Jul-Des)
+  int _selectedMachineIndex = 0; 
   int _chartPageIndex = 0; 
 
   @override
@@ -33,9 +32,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       setState(() {
         if (result['success']) {
           _dashboardData = result['data'];
-          if (_dashboardData?['machines'] != null && _dashboardData!['machines'].isNotEmpty) {
-            _selectedMachinePercentage = _dashboardData!['machines'][0]['current_percentage'].toString();
-          }
         }
         _isLoading = false; 
       });
@@ -52,12 +48,33 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     num monthlyIncome = num.tryParse(_dashboardData?['monthlyIncome']?.toString() ?? '0') ?? 0;
     int totalUsers = int.tryParse(_dashboardData?['totalUsers']?.toString() ?? '0') ?? 0;
 
+    List<dynamic> machines = _dashboardData?['machines'] ?? [];
+    if (machines.isEmpty) {
+      machines = [{'name': 'Belum Ada', 'current_percentage': 0}];
+    }
+    if (_selectedMachineIndex >= machines.length) {
+      _selectedMachineIndex = 0;
+    }
+    
+    var selectedMachine = machines[_selectedMachineIndex];
+    String machineName = selectedMachine['name'].toString();
+    
+    // Menyesuaikan persentase dengan sisa air (stock) dan kapasitas
+    double stock = double.tryParse(selectedMachine['stock']?.toString() ?? selectedMachine['water_stock']?.toString() ?? '0') ?? 0;
+    double capacity = double.tryParse(selectedMachine['capacity']?.toString() ?? selectedMachine['max_capacity']?.toString() ?? '0') ?? 0;
+    
+    String machinePercentage;
+    if (capacity > 0) {
+      machinePercentage = ((stock / capacity) * 100).clamp(0, 100).toStringAsFixed(0);
+    } else {
+      machinePercentage = selectedMachine['current_percentage']?.toString() ?? '0';
+    }
+
     return AdminMainLayout(
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(15),
         child: Column(
           children: [
-            // --- BARIS 1: PENDAPATAN & MEMBER ---
             Row(
               children: [
                 _buildTopCard('PENDAPATAN', currencyFormat.format(monthlyIncome), Icons.account_balance_wallet_outlined, const Color(0xFF1a56db)),
@@ -67,7 +84,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             ),
             const SizedBox(height: 12),
 
-            // --- BARIS 2: AIR & TREN PENJUALAN ---
             Row(
               children: [
                 Expanded(
@@ -77,16 +93,50 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10), border: Border.all(color: Colors.grey.shade200)),
                     child: Column(
                       children: [
-                        const Row(children: [Icon(Icons.water_drop, color: Color(0xFF1a56db), size: 14), SizedBox(width: 4), Text('Air', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold))]),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Row(children: [Icon(Icons.water_drop, color: Color(0xFF1a56db), size: 14), SizedBox(width: 4), Text('Air', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold))]),
+                            if (machines.length > 1)
+                              Row(
+                                children: [
+                                  InkWell(
+                                    onTap: _selectedMachineIndex > 0 ? () => setState(() => _selectedMachineIndex--) : null,
+                                    child: Container(
+                                      padding: const EdgeInsets.all(2),
+                                      decoration: BoxDecoration(color: _selectedMachineIndex > 0 ? const Color(0xFFeef2ff) : Colors.grey.shade100, borderRadius: BorderRadius.circular(4)),
+                                      child: Icon(Icons.chevron_left, size: 14, color: _selectedMachineIndex > 0 ? const Color(0xFF1a56db) : Colors.grey.shade400),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  SizedBox(
+                                    width: 40,
+                                    child: Text(machineName, textAlign: TextAlign.center, style: const TextStyle(fontSize: 8, fontWeight: FontWeight.bold, color: Color(0xFF1a56db)), overflow: TextOverflow.ellipsis),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  InkWell(
+                                    onTap: _selectedMachineIndex < machines.length - 1 ? () => setState(() => _selectedMachineIndex++) : null,
+                                    child: Container(
+                                      padding: const EdgeInsets.all(2),
+                                      decoration: BoxDecoration(color: _selectedMachineIndex < machines.length - 1 ? const Color(0xFFeef2ff) : Colors.grey.shade100, borderRadius: BorderRadius.circular(4)),
+                                      child: Icon(Icons.chevron_right, size: 14, color: _selectedMachineIndex < machines.length - 1 ? const Color(0xFF1a56db) : Colors.grey.shade400),
+                                    ),
+                                  ),
+                                ],
+                              )
+                            else
+                              Expanded(child: Text(machineName, textAlign: TextAlign.right, style: const TextStyle(fontSize: 8, fontWeight: FontWeight.bold, color: Color(0xFF1a56db)), overflow: TextOverflow.ellipsis)),
+                          ],
+                        ),
                         const Spacer(),
-                        Text('${_selectedMachinePercentage ?? 0}%', style: const TextStyle(fontSize: 32, fontWeight: FontWeight.bold, color: Color(0xFF1a56db))),
+                        Text('$machinePercentage%', style: const TextStyle(fontSize: 32, fontWeight: FontWeight.bold, color: Color(0xFF1a56db))),
                         const SizedBox(height: 10),
                         SizedBox(
                           height: 10,
                           child: ClipRRect(
                             borderRadius: BorderRadius.circular(10),
                             child: LinearProgressIndicator(
-                              value: (double.tryParse(_selectedMachinePercentage ?? '0') ?? 0) / 100,
+                              value: (double.tryParse(machinePercentage) ?? 0) / 100,
                               backgroundColor: Colors.grey.shade200,
                               color: const Color(0xFF1a56db),
                             ),
@@ -107,7 +157,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // FIX: Header Chart dengan tombol Slide Navigasi
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
@@ -147,7 +196,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             ),
             const SizedBox(height: 15),
 
-            // --- BARIS 3: GRID MENU 3x2 ---
             LayoutBuilder(
               builder: (context, constraints) {
                 double width = (constraints.maxWidth - 24) / 3; 
@@ -156,11 +204,26 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   runSpacing: 12,
                   alignment: WrapAlignment.center, 
                   children: [
-                    _buildGridMenu('Users', Icons.person_outline, width, () => Navigator.pushNamed(context, '/admin/users')),
-                    _buildGridMenu('Machine', Icons.memory, width, () => Navigator.pushNamed(context, AppRoutes.adminMachines)),
-                    _buildGridMenu('Stock', Icons.water_drop_outlined, width, () => Navigator.pushNamed(context, AppRoutes.adminInventory)),
-                    _buildGridMenu('Voucher', Icons.confirmation_num_outlined, width, () => Navigator.pushNamed(context, AppRoutes.adminVoucher)),
-                    _buildGridMenu('Orders', Icons.receipt_long_outlined, width, () => Navigator.pushNamed(context, AppRoutes.adminTransactions)),
+                    _buildGridMenu('Users', Icons.person_outline, width, () async {
+                      await Navigator.pushNamed(context, '/admin/users');
+                      _fetchData();
+                    }),
+                    _buildGridMenu('Machine', Icons.memory, width, () async {
+                      await Navigator.pushNamed(context, AppRoutes.adminMachines);
+                      _fetchData();
+                    }),
+                    _buildGridMenu('Stock', Icons.water_drop_outlined, width, () async {
+                      await Navigator.pushNamed(context, AppRoutes.adminInventory);
+                      _fetchData();
+                    }),
+                    _buildGridMenu('Voucher', Icons.confirmation_num_outlined, width, () async {
+                      await Navigator.pushNamed(context, AppRoutes.adminVoucher);
+                      _fetchData();
+                    }),
+                    _buildGridMenu('Orders', Icons.receipt_long_outlined, width, () async {
+                      await Navigator.pushNamed(context, AppRoutes.adminTransactions);
+                      _fetchData();
+                    }),
                   ],
                 );
               }
@@ -243,7 +306,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     );
   }
 
-  // FIX GRAFIK: Slice Data jadi 6 Bulan per Halaman
   Widget _buildMiniChart() {
     List<dynamic> allChartData = _dashboardData?['chartData'] ?? [];
     List<dynamic> displayData = [];
@@ -251,7 +313,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     double dynamicMaxY = 10000;
 
     if (allChartData.isNotEmpty && allChartData.length >= 12) {
-      // Ambil 6 bulan sesuai index slide (0 = Jan-Jun, 1 = Jul-Des)
       int startIndex = _chartPageIndex * 6;
       displayData = allChartData.sublist(startIndex, startIndex + 6);
 
@@ -267,7 +328,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         dynamicMaxY = 10000; 
       }
     } else {
-      // Data dummy kalau backend bermasalah
       for (int i = 0; i < 6; i++) {
         spots.add(FlSpot(i.toDouble(), 0));
         displayData.add({'label': '-'});
@@ -295,7 +355,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 if (index >= 0 && index < displayData.length) {
                   return Padding(
                     padding: const EdgeInsets.only(top: 6.0),
-                    // Tulisan dilurusin karena udah nggak sempit
                     child: Text(
                       displayData[index]['label'].toString(), 
                       style: const TextStyle(fontSize: 8, fontWeight: FontWeight.w600, color: Colors.black54)

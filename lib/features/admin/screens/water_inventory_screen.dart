@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/admin_service.dart';
 import 'main_layout.dart';
-import 'package:intl/intl.dart';
 
 class WaterInventoryScreen extends StatefulWidget {
   const WaterInventoryScreen({super.key});
@@ -95,10 +94,11 @@ class _WaterInventoryScreenState extends State<WaterInventoryScreen> {
     }
     
     setState(() => _isLoading = true);
+    
     Map<String, dynamic> body = {
-      'machine_id': _selectedMachineId,
-      'current_volume': _currentVolumeCtrl.text,
-      'maxCapacity': _maxCapacityCtrl.text,
+      'machine_id': int.tryParse(_selectedMachineId!) ?? 0,
+      'current_volume': int.tryParse(_currentVolumeCtrl.text) ?? 0,
+      'max_capacity': int.tryParse(_maxCapacityCtrl.text) ?? 0, 
     };
 
     Map<String, dynamic> result;
@@ -140,7 +140,7 @@ class _WaterInventoryScreenState extends State<WaterInventoryScreen> {
       setState(() => _isLoading = true);
       Map<String, dynamic> body = {
         'machine_id': inv['machine_id'].toString(),
-        'current_volume': inv['max_capacity'].toString(), // Set sisa air sama dengan kapasitas max
+        'current_volume': inv['max_capacity'].toString(), 
         'max_capacity': inv['max_capacity'].toString(),
       };
       
@@ -153,6 +153,19 @@ class _WaterInventoryScreenState extends State<WaterInventoryScreen> {
         _fetchData();
       }
     }
+  }
+
+  // Helper aman untuk memecah string waktu dari backend (Format: "DD MMM YYYY, HH:mm")
+  String _getDatePart(String? serverTimeStr) {
+    if (serverTimeStr == null || serverTimeStr == '-') return '-';
+    final parts = serverTimeStr.split(',');
+    return parts.isNotEmpty ? parts[0].trim() : serverTimeStr;
+  }
+
+  String _getTimePart(String? serverTimeStr) {
+    if (serverTimeStr == null || serverTimeStr == '-') return '';
+    final parts = serverTimeStr.split(',');
+    return parts.length > 1 ? parts[1].trim() : '';
   }
 
   @override
@@ -250,17 +263,22 @@ class _WaterInventoryScreenState extends State<WaterInventoryScreen> {
                         DataColumn(label: Expanded(child: Text('Aksi', textAlign: TextAlign.center))),
                       ],
                       rows: _inventory.map((inv) {
-                        DateTime? date;
-                        if (inv['updated_at'] != null) {
-                          date = DateTime.tryParse(inv['updated_at'].toString());
-                        }
+                        String updatedAtRaw = inv['updated_at']?.toString() ?? '-';
+
                         return DataRow(cells: [
                           DataCell(Center(child: Text(inv['id']?.toString() ?? '-', textAlign: TextAlign.center))),
                           DataCell(Center(child: Text(inv['machine_name']?.toString() ?? 'Unknown', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF444444))))),
                           DataCell(Center(child: Text(inv['max_capacity']?.toString() ?? '0', textAlign: TextAlign.center))),
                           DataCell(Center(child: Text(inv['current_volume']?.toString() ?? '0', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold)))),
                           DataCell(Center(
-                            child: Text(date != null ? DateFormat('dd MMM yyyy, HH:mm').format(date) : '-', textAlign: TextAlign.center, style: const TextStyle(color: Colors.grey, fontSize: 11)),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(_getDatePart(updatedAtRaw), textAlign: TextAlign.center, style: const TextStyle(color: Colors.grey, fontSize: 10, fontWeight: FontWeight.w600)),
+                                const SizedBox(height: 2),
+                                Text(_getTimePart(updatedAtRaw), textAlign: TextAlign.center, style: const TextStyle(fontSize: 10, color: Colors.grey)),
+                              ],
+                            ),
                           )),
                           DataCell(Center(
                             child: Row(

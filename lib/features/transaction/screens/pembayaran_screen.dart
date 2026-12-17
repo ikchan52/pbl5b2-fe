@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
-import 'package:midtrans_sdk/midtrans_sdk.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../core/service_locator.dart';
 import '../../auth/services/auth_service.dart';
@@ -15,16 +17,16 @@ class PembayaranScreen extends StatefulWidget {
 }
 
 class _PembayaranScreenState extends State<PembayaranScreen> with WidgetsBindingObserver {
-  MidtransSDK? _midtrans;
   bool _isProcessing = false;
   bool _isCheckingStatus = false; 
   
   bool _isPrefetching = false;
   bool _hasClickedPay = false; 
-  bool _isTransactionFinalized = false; // Penanda kalau transaksi udah fix dapet status
+  bool _isTransactionFinalized = false; 
 
   String? _currentOrderId;
   String? _currentSnapToken; 
+  String? _currentRedirectUrl;
   
   String _volume = '600';
   String _price = '3000';
@@ -33,7 +35,6 @@ class _PembayaranScreenState extends State<PembayaranScreen> with WidgetsBinding
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this); 
-    _initMidtransSDK();
   }
 
   @override
@@ -71,39 +72,39 @@ class _PembayaranScreenState extends State<PembayaranScreen> with WidgetsBinding
     _verifyRealStatus(); 
   }
 
-  Future<void> _initMidtransSDK() async {
-    _midtrans = await MidtransSDK.init(
-      config: MidtransConfig(
-        clientKey: ApiEndpoints.midtransClientKey, 
-        merchantBaseUrl: ApiEndpoints.midtransMerchantBaseUrl, 
-        colorTheme: ColorTheme(
-          colorPrimary: Colors.blue,
-          colorPrimaryDark: Colors.blue,
-          colorSecondary: Colors.blueAccent,
-        ),
-      ),
-    );
-
-    _midtrans?.setTransactionFinishedCallback((result) {
-      if (mounted) {
-        _triggerSync();
-      }
-    });
+  Future<Map<String, String>> _getUserHeaders() async {
+    final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString('token') ?? prefs.getString('auth_token') ?? '';
+    return {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      if (token.isNotEmpty) 'Authorization': 'Bearer $token',
+    };
   }
 
   Future<void> _hapusDraftTransaksi({bool goToGagal = false}) async {
-    _isTransactionFinalized = true; // Kunci biar PopScope ngga ngirim request hapus dobel
+    _isTransactionFinalized = true; 
     try {
+      final headers = await _getUserHeaders();
       await http.post(
         Uri.parse('${ApiEndpoints.baseApi}/transaksi/hapus'),
-        headers: {'Content-Type': 'application/json'},
+        headers: headers,
         body: jsonEncode({'id': _currentOrderId}),
       ).timeout(const Duration(seconds: 10));
     } catch (e) {}
 
     if (mounted) {
       if (goToGagal) {
-        Navigator.pushReplacementNamed(context, AppRoutes.gagal);
+        // FIX 0% KELEMAHAN: Lempar argumen secara utuh ke Gagal Screen
+        Navigator.pushReplacementNamed(
+          context, 
+          AppRoutes.gagal,
+          arguments: {
+            'order_id': _currentOrderId,
+            'volume': _volume,
+            'price': _price
+          }
+        );
       } else {
         Navigator.pushNamedAndRemoveUntil(context, AppRoutes.userDashboard, (route) => false);
       }
@@ -111,7 +112,7 @@ class _PembayaranScreenState extends State<PembayaranScreen> with WidgetsBinding
   }
 
   Future<void> _savePendingToDBAndGoToDashboard(Map<String, dynamic>? midtransData) async {
-    _isTransactionFinalized = true; // Udah masuk pending (udah milih metode), kunci transaksi
+    _isTransactionFinalized = true; 
     String? midtransTxTime;
     String method = 'Belum Dipilih';
     
@@ -136,7 +137,7 @@ class _PembayaranScreenState extends State<PembayaranScreen> with WidgetsBinding
       final userId = authService.currentUser?['id'] ?? 1;
 
       Map<String, dynamic> bodyData = {
-        'user_id': userId, 'id': _currentOrderId, 'voucher_code': _currentSnapToken, 
+        'user_id': userId, 'id': _currentOrderId, 'snap_token': _currentSnapToken, 
         'volume': _volume, 'amount': _price, 
         'status': method == 'Belum Dipilih' ? 'draft' : 'pending', 
         'method': method
@@ -144,9 +145,10 @@ class _PembayaranScreenState extends State<PembayaranScreen> with WidgetsBinding
 
       if (midtransTxTime != null) bodyData['transaction_time'] = midtransTxTime;
 
+      final headers = await _getUserHeaders();
       await http.post(
         Uri.parse(ApiEndpoints.transaksiSimpan),
-        headers: {'Content-Type': 'application/json'},
+        headers: headers,
         body: jsonEncode(bodyData),
       ).timeout(const Duration(seconds: 10));
     } catch (e) {
@@ -177,14 +179,15 @@ class _PembayaranScreenState extends State<PembayaranScreen> with WidgetsBinding
         final status = data['transaction_status'];
 
         if (status == 'settlement' || status == 'capture' || status == 'success') {
-          _isTransactionFinalized = true; // Transaksi sukses, kunci!
+          _isTransactionFinalized = true; 
           final String paymentType = data['payment_type'] ?? 'QRIS';
           
           try {
             final authService = getIt<AuthService>();
+            final headers = await _getUserHeaders();
             await http.post(
               Uri.parse(ApiEndpoints.transaksiSimpan),
-              headers: {'Content-Type': 'application/json'},
+              headers: headers,
               body: jsonEncode({
                 'user_id': authService.currentUser?['id'] ?? 1, 
                 'id': _currentOrderId,
@@ -217,8 +220,6 @@ class _PembayaranScreenState extends State<PembayaranScreen> with WidgetsBinding
         } else {
           setState(() { _isProcessing = false; _isCheckingStatus = false; });
         }
-      } else if (response.statusCode == 404) {
-        setState(() { _isProcessing = false; _isCheckingStatus = false; });
       } else {
         setState(() { _isProcessing = false; _isCheckingStatus = false; });
       }
@@ -240,7 +241,7 @@ class _PembayaranScreenState extends State<PembayaranScreen> with WidgetsBinding
           "item_details": [{"id": "ITEM1", "price": int.parse(amount.replaceAll('.', '')), "quantity": 1, "name": "Refill Air $volume ml"}],
           "expiry": {
             "unit": "seconds",
-            "duration": 55
+            "duration": 60
           }
         }),
       );
@@ -248,14 +249,16 @@ class _PembayaranScreenState extends State<PembayaranScreen> with WidgetsBinding
       if (response.statusCode == 201 || response.statusCode == 200) {
         final data = jsonDecode(response.body);
         _currentSnapToken = data['token']; 
+        _currentRedirectUrl = data['redirect_url'];
 
         try {
           final authService = getIt<AuthService>();
+          final headers = await _getUserHeaders();
           await http.post(
             Uri.parse(ApiEndpoints.transaksiSimpan),
-            headers: {'Content-Type': 'application/json'},
+            headers: headers,
             body: jsonEncode({
-              'user_id': authService.currentUser?['id'] ?? 1, 'id': _currentOrderId, 'voucher_code': _currentSnapToken, 
+              'user_id': authService.currentUser?['id'] ?? 1, 'id': _currentOrderId, 'snap_token': _currentSnapToken, 
               'volume': volume, 'amount': amount.replaceAll('.', ''), 'status': 'draft', 'method': 'Belum Dipilih'
             }),
           ).timeout(const Duration(seconds: 10));
@@ -265,20 +268,22 @@ class _PembayaranScreenState extends State<PembayaranScreen> with WidgetsBinding
   }
 
   Future<void> _mulaiPembayaran(String amount, String volume) async {
-    if (_currentSnapToken != null) {
-      setState(() => _hasClickedPay = true); 
-      _midtrans?.setTransactionFinishedCallback((result) {
-        if (mounted) _triggerSync();
-      });
-      Future.delayed(const Duration(milliseconds: 300), () {
-        _midtrans?.startPaymentUiFlow(token: _currentSnapToken!);
-      });
+    if (_currentRedirectUrl != null && _currentRedirectUrl!.isNotEmpty) {
+      setState(() => _hasClickedPay = true);
+      final Uri snapUri = Uri.parse(_currentRedirectUrl!);
+      
+      if (await canLaunchUrl(snapUri)) {
+        await launchUrl(snapUri, mode: LaunchMode.externalApplication);
+      } else {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Gagal membuka halaman pembayaran Midtrans.'), backgroundColor: Colors.red));
+        }
+      }
       return;
     }
 
     if (_isProcessing) return;
-    _isProcessing = true; 
-    setState(() {});
+    setState(() => _isProcessing = true);
     
     final String basicAuth = 'Basic ${base64Encode(utf8.encode('${ApiEndpoints.midtransServerKey}:'))}';
 
@@ -293,48 +298,49 @@ class _PembayaranScreenState extends State<PembayaranScreen> with WidgetsBinding
           "item_details": [{"id": "ITEM1", "price": int.parse(amount.replaceAll('.', '')), "quantity": 1, "name": "Refill Air $volume ml"}],
           "expiry": {
             "unit": "seconds",
-            "duration": 55
+            "duration": 60
           }
         }),
       );
 
       if (response.statusCode == 201 || response.statusCode == 200) {
         final data = jsonDecode(response.body);
-        _currentSnapToken = data['token']; 
+        _currentSnapToken = data['token'];
+        _currentRedirectUrl = data['redirect_url'];
 
         try {
           final authService = getIt<AuthService>();
+          final headers = await _getUserHeaders();
           await http.post(
             Uri.parse(ApiEndpoints.transaksiSimpan),
-            headers: {'Content-Type': 'application/json'},
+            headers: headers,
             body: jsonEncode({
-              'user_id': authService.currentUser?['id'] ?? 1, 'id': _currentOrderId, 'voucher_code': _currentSnapToken, 
+              'user_id': authService.currentUser?['id'] ?? 1, 'id': _currentOrderId, 'snap_token': _currentSnapToken, 
               'volume': volume, 'amount': amount.replaceAll('.', ''), 'status': 'draft', 'method': 'Belum Dipilih'
             }),
           ).timeout(const Duration(seconds: 10));
         } catch (e) {}
 
-        if (mounted) {
-          setState(() => _hasClickedPay = true); 
-          _midtrans?.setTransactionFinishedCallback((result) {
-            if (mounted) _triggerSync();
+        if (mounted && _currentRedirectUrl != null) {
+          setState(() {
+            _hasClickedPay = true;
+            _isProcessing = false;
           });
           
-          Future.delayed(const Duration(milliseconds: 300), () {
-            _midtrans?.startPaymentUiFlow(token: _currentSnapToken!);
-          });
-
-          Future.delayed(const Duration(seconds: 2), () {
-            if (mounted) setState(() => _isProcessing = false);
-          });
+          final Uri snapUri = Uri.parse(_currentRedirectUrl!);
+          if (await canLaunchUrl(snapUri)) {
+            await launchUrl(snapUri, mode: LaunchMode.externalApplication);
+          }
         }
       } else {
         setState(() => _isProcessing = false);
-        throw Exception('Gagal mendapatkan token');
+        throw Exception('Gagal mendapatkan token pembayaran');
       }
     } catch (e) {
       setState(() => _isProcessing = false);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red));
+      }
     }
   }
 
@@ -345,15 +351,15 @@ class _PembayaranScreenState extends State<PembayaranScreen> with WidgetsBinding
 
     return PopScope(
       canPop: true,
-      onPopInvoked: (didPop) {
-        // Pokoknya selama transaksi belom dikonfirmasi (belum dapet payment_type dll)
-        // Kalau layar ini dipop (misal user neken tombol back atau batal), HAPUS draft-nya!
+      onPopInvokedWithResult: (didPop, result) {
         if (!_isTransactionFinalized && _currentOrderId != null) {
-          http.post(
-            Uri.parse('${ApiEndpoints.baseApi}/transaksi/hapus'),
-            headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({'id': _currentOrderId}),
-          ).catchError((_) => http.Response('', 500)); 
+          _getUserHeaders().then((headers) {
+            http.post(
+              Uri.parse('${ApiEndpoints.baseApi}/transaksi/hapus'),
+              headers: headers,
+              body: jsonEncode({'id': _currentOrderId}),
+            ).catchError((_) => http.Response('', 500)); 
+          });
         }
       },
       child: Scaffold(
@@ -411,7 +417,7 @@ class _PembayaranScreenState extends State<PembayaranScreen> with WidgetsBinding
                             children: const [
                               Icon(Icons.info_outline, color: Color(0xFF2563EB), size: 18), 
                               SizedBox(width: 12),
-                              Expanded(child: Text('Anda akan diarahkan ke halaman Midtrans untuk memilih metode pembayaran.', style: TextStyle(color: Color(0xFF1E293B), fontSize: 14, height: 1.4))),
+                              Expanded(child: Text('Anda akan diarahkan ke halaman pembayaran Snap Midtrans secara aman.', style: TextStyle(color: Color(0xFF1E293B), fontSize: 14, height: 1.4))),
                             ],
                           ),
                         ),

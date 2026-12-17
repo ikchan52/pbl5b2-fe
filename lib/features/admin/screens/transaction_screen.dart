@@ -36,6 +36,18 @@ class _TransactionScreenState extends State<TransactionScreen> {
     }
   }
 
+  String _getDatePart(String? serverTimeStr) {
+    if (serverTimeStr == null || serverTimeStr == '-') return '-';
+    final parts = serverTimeStr.split(',');
+    return parts.isNotEmpty ? parts[0].trim() : serverTimeStr;
+  }
+
+  String _getTimePart(String? serverTimeStr) {
+    if (serverTimeStr == null || serverTimeStr == '-') return '';
+    final parts = serverTimeStr.split(',');
+    return parts.length > 1 ? parts[1].trim() : '';
+  }
+
   @override
   Widget build(BuildContext context) {
     return AdminMainLayout(
@@ -108,7 +120,6 @@ class _TransactionScreenState extends State<TransactionScreen> {
                           horizontalInside: BorderSide(color: Colors.grey.shade300),
                           verticalInside: BorderSide(color: Colors.grey.shade300),
                         ),
-                        // FIX UI: Diubah jadi Expanded & TextAlign.center semua
                         columns: const [
                           DataColumn(label: Expanded(child: Text('No', textAlign: TextAlign.center))),
                           DataColumn(label: Expanded(child: Text('User', textAlign: TextAlign.center))),
@@ -134,8 +145,8 @@ class _TransactionScreenState extends State<TransactionScreen> {
 
                           String rawStatus = t['status']?.toString().toUpperCase() ?? 'PENDING';
                           
-                          Color badgeColor = const Color(0xFF6c757d); 
-                          String badgeText = 'DRAFT';
+                          Color badgeColor = const Color(0xFFf59e0b); 
+                          String badgeText = 'Pending';
                           
                           if (rawStatus == 'SUCCESS' || rawStatus == 'SETTLEMENT') { 
                             badgeColor = const Color(0xFF198754); 
@@ -145,10 +156,7 @@ class _TransactionScreenState extends State<TransactionScreen> {
                             badgeText = 'Failed'; 
                           }
 
-                          DateTime? date;
-                          if (t['created_at'] != null) {
-                            date = DateTime.tryParse(t['created_at'].toString());
-                          }
+                          String rawDateStr = t['created_at']?.toString() ?? '-';
                           
                           int vol = int.tryParse(t['volume']?.toString() ?? '0') ?? 0;
                           String formattedVol = NumberFormat('#,###', 'en_US').format(vol);
@@ -179,9 +187,9 @@ class _TransactionScreenState extends State<TransactionScreen> {
                               child: Column(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
-                                  Text(date != null ? DateFormat('dd MMM yyyy').format(date) : '-', textAlign: TextAlign.center, style: const TextStyle(color: Colors.grey, fontSize: 11, fontWeight: FontWeight.w600)),
+                                  Text(_getDatePart(rawDateStr), textAlign: TextAlign.center, style: const TextStyle(color: Colors.grey, fontSize: 11, fontWeight: FontWeight.w600)),
                                   const SizedBox(height: 2),
-                                  Text(date != null ? DateFormat('HH:mm').format(date) : '-', textAlign: TextAlign.center, style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                                  Text(_getTimePart(rawDateStr), textAlign: TextAlign.center, style: const TextStyle(fontSize: 11, color: Colors.grey)),
                                 ],
                               )
                             )),

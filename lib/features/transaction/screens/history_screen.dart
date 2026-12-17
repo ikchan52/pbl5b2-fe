@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/service_locator.dart';
 import '../../auth/services/auth_service.dart';
 import '../../../core/constants/api_endpoints.dart';
@@ -31,14 +32,23 @@ class _HistoryScreenState extends State<HistoryScreen> {
     try {
       final authService = getIt<AuthService>();
       final userId = authService.currentUser?['id'];
-
+      
       if (userId == null) {
         if (mounted) setState(() => _isLoading = false);
         return;
       }
 
+      // FIX 0% KELEMAHAN: Ambil token yang paling valid
+      final prefs = await SharedPreferences.getInstance();
+      final token = prefs.getString('token') ?? prefs.getString('auth_token') ?? prefs.getString('admin_auth_token') ?? '';
+
       final response = await http.get(
-        Uri.parse('${ApiEndpoints.transaksiList}?user_id=$userId')
+        Uri.parse(ApiEndpoints.transaksiList), 
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          'Authorization': 'Bearer $token', 
+        },
       ).timeout(const Duration(seconds: 15)); 
       
       if (response.statusCode == 200) {
@@ -52,20 +62,29 @@ class _HistoryScreenState extends State<HistoryScreen> {
                 _riwayatTransaksi[i]['status'] = 'Gagal';
               }
 
-              // --- FIX FORMAT ZONA WAKTU (SINKRON DENGAN DASHBOARD) ---
-              final expiryVal = _riwayatTransaksi[i]['expiry_time'];
-              int expiryMs = expiryVal is int ? expiryVal : int.tryParse(expiryVal.toString()) ?? 0;
-              if (expiryMs > 0) {
-                DateTime localTime = DateTime.fromMillisecondsSinceEpoch(expiryMs - 57000);
-                
-                final months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Ags', 'Sep', 'Okt', 'Nov', 'Des'];
-                String day = localTime.day.toString().padLeft(2, '0');
-                String month = months[localTime.month - 1];
-                String year = localTime.year.toString();
-                String hour = localTime.hour.toString().padLeft(2, '0');
-                String minute = localTime.minute.toString().padLeft(2, '0');
-                
-                _riwayatTransaksi[i]['date'] = '$day $month $year, $hour:$minute';
+              if (_riwayatTransaksi[i]['date'] != null) {
+                try {
+                  String dateStr = _riwayatTransaksi[i]['date'].toString();
+                  if (!dateStr.contains(RegExp(r'(Jan|Feb|Mar|Apr|Mei|Jun|Jul|Ags|Sep|Okt|Nov|Des)'))) { 
+                    if (!dateStr.endsWith('Z') && !dateStr.contains('+')) {
+                      dateStr = '${dateStr.replaceAll(' ', 'T')}Z';
+                    } else if (dateStr.contains('T') && !dateStr.endsWith('Z') && !dateStr.contains('+')) {
+                      dateStr = '${dateStr}Z';
+                    }
+                    
+                    DateTime utcDate = DateTime.parse(dateStr).toUtc();
+                    DateTime localDate = utcDate.add(const Duration(hours: 8)); 
+                    
+                    final months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Ags', 'Sep', 'Okt', 'Nov', 'Des'];
+                    String day = localDate.day.toString().padLeft(2, '0');
+                    String month = months[localDate.month - 1];
+                    String year = localDate.year.toString();
+                    String hour = localDate.hour.toString().padLeft(2, '0');
+                    String minute = localDate.minute.toString().padLeft(2, '0');
+                    
+                    _riwayatTransaksi[i]['date'] = '$day $month $year, $hour:$minute';
+                  }
+                } catch (e) {}
               }
             }
 
@@ -113,11 +132,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFFF9FAFB),
-      // AppBar dihapus sesuai permintaan
       body: SafeArea(
         child: Column(
           children: [
-            // Tambahin sedikit padding atas buat ngegantiin posisi AppBar yang ilang
             const SizedBox(height: 20),
             _buildSearchAndFilter(),
             Expanded(

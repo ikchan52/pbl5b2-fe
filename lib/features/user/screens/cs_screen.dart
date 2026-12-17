@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../core/service_locator.dart';
-import '../../auth/services/auth_service.dart'; // <-- Jalur import paten lu bre
+import '../../auth/services/auth_service.dart'; 
 
 class CsScreen extends StatefulWidget {
   const CsScreen({super.key});
@@ -10,8 +11,8 @@ class CsScreen extends StatefulWidget {
 }
 
 class _CsScreenState extends State<CsScreen> {
-  late String _userName; // <-- Udah nggak di-hardcode lagi
-  final String _adminPhone = '628980562084'; // Sesuai kode asli
+  late String _userName; 
+  final String _adminPhone = '628980562084'; 
 
   final List<Map<String, dynamic>> _messages = [];
 
@@ -28,7 +29,6 @@ class _CsScreenState extends State<CsScreen> {
   void initState() {
     super.initState();
     
-    // --- TARIK DATA USER ASLI DARI AUTH SERVICE ---
     final authService = getIt<AuthService>();
     _userName = authService.currentUser?['name'] ?? 'User';
 
@@ -96,7 +96,6 @@ class _CsScreenState extends State<CsScreen> {
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC), 
       appBar: AppBar(
-        // --- TEMA OCEAN PURPLE APPBAR ---
         flexibleSpace: Container(
           decoration: const BoxDecoration(
             gradient: LinearGradient(
@@ -223,7 +222,31 @@ class _CsScreenState extends State<CsScreen> {
     return Align(
       alignment: Alignment.centerLeft,
       child: GestureDetector(
-        onTap: () {},
+        onTap: () async {
+          final String message = 'Halo Admin WaterCharger, saya butuh bantuan terkait transaksi/layanan.';
+          final Uri appUri = Uri.parse('whatsapp://send?phone=$_adminPhone&text=${Uri.encodeComponent(message)}');
+          final Uri webUri = Uri.parse('https://wa.me/$_adminPhone?text=${Uri.encodeComponent(message)}');
+
+          try {
+            if (await canLaunchUrl(appUri)) {
+              await launchUrl(appUri, mode: LaunchMode.externalApplication);
+            } else if (await canLaunchUrl(webUri)) {
+              await launchUrl(webUri, mode: LaunchMode.externalApplication);
+            } else {
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Tidak dapat membuka WhatsApp')),
+                );
+              }
+            }
+          } catch (e) {
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('Tidak dapat membuka WhatsApp')),
+              );
+            }
+          }
+        },
         child: Container(
           margin: const EdgeInsets.only(bottom: 15, top: 5),
           padding: const EdgeInsets.all(14),

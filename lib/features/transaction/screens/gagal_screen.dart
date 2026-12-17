@@ -6,10 +6,12 @@ class GagalScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Mock data (Nanti bisa di-pass melalui arguments dari navigasi)
-    const String orderId = 'TRX-20260503-1-ABCD';
-    const String volume = '600';
-    const String price = '3.000';
+    // FIX 0% KELEMAHAN: Mengambil data riil dari argumen navigasi
+    final args = ModalRoute.of(context)?.settings.arguments as Map<String, dynamic>?;
+    final String orderId = args?['order_id']?.toString() ?? 'TRX-Tidak Diketahui';
+    final String volume = args?['volume']?.toString() ?? '0';
+    final String rawPrice = args?['price']?.toString() ?? '0';
+    final String price = rawPrice.replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (match) => '.');
 
     return Scaffold(
       backgroundColor: const Color(0xFFF9FAFB),

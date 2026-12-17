@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/admin_service.dart';
 import 'main_layout.dart';
-import 'package:intl/intl.dart';
 
 class VoucherScreen extends StatefulWidget {
   const VoucherScreen({super.key});
@@ -34,6 +33,19 @@ class _VoucherScreenState extends State<VoucherScreen> {
         _isLoading = false;
       });
     }
+  }
+
+  // Helper aman untuk memecah string waktu dari backend (Format: "DD MMM YYYY, HH:mm")
+  String _getDatePart(String? serverTimeStr) {
+    if (serverTimeStr == null || serverTimeStr == '-') return '-';
+    final parts = serverTimeStr.split(',');
+    return parts.isNotEmpty ? parts[0].trim() : serverTimeStr;
+  }
+
+  String _getTimePart(String? serverTimeStr) {
+    if (serverTimeStr == null || serverTimeStr == '-') return '';
+    final parts = serverTimeStr.split(',');
+    return parts.length > 1 ? parts[1].trim() : '';
   }
 
   @override
@@ -114,7 +126,7 @@ class _VoucherScreenState extends State<VoucherScreen> {
                           DataColumn(label: Expanded(child: Text('User', textAlign: TextAlign.center))),
                           DataColumn(label: Expanded(child: Text('Value\n(ML)', textAlign: TextAlign.center))),
                           DataColumn(label: Expanded(child: Text('Status', textAlign: TextAlign.center))),
-                          DataColumn(label: Expanded(child: Text('Dibuat', textAlign: TextAlign.center))),
+                          DataColumn(label: Expanded(child: Text('Waktu', textAlign: TextAlign.center))), 
                         ],
                         rows: _vouchers.isEmpty ? [
                           const DataRow(cells: [
@@ -132,9 +144,11 @@ class _VoucherScreenState extends State<VoucherScreen> {
                           String dbStatus = v['status']?.toString().toLowerCase() ?? 'pending';
                           bool isUsed = dbStatus == 'success';
                           
-                          DateTime? date;
-                          if (v['created_at'] != null) {
-                            date = DateTime.tryParse(v['created_at'].toString());
+                          String rawDateStr = '-';
+                          if (isUsed && v['used_at'] != null) {
+                            rawDateStr = v['used_at'].toString();
+                          } else if (v['created_at'] != null) {
+                            rawDateStr = v['created_at'].toString();
                           }
 
                           return DataRow(cells: [
@@ -169,9 +183,9 @@ class _VoucherScreenState extends State<VoucherScreen> {
                               child: Column(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
-                                  Text(date != null ? DateFormat('dd MMM yyyy').format(date) : '-', textAlign: TextAlign.center, style: const TextStyle(color: Colors.grey, fontSize: 11, fontWeight: FontWeight.w600)),
+                                  Text(_getDatePart(rawDateStr), textAlign: TextAlign.center, style: const TextStyle(color: Colors.grey, fontSize: 11, fontWeight: FontWeight.w600)),
                                   const SizedBox(height: 2),
-                                  Text(date != null ? DateFormat('HH:mm').format(date) : '-', textAlign: TextAlign.center, style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                                  Text(_getTimePart(rawDateStr), textAlign: TextAlign.center, style: const TextStyle(fontSize: 11, color: Colors.grey)),
                                 ],
                               )
                             )),

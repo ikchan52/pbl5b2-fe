@@ -1,378 +1,468 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-// Import AppRoutes biar navigasinya sinkron sama routing pusat
-import '../../../core/routes/app_routes.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'widgets/auth_modals.dart';
+import 'widgets/character_section.dart';
+import 'widgets/feature_carousel_section.dart';
+import 'widgets/wave_animation.dart';
+import 'widgets/welcome_top_bar.dart';
 
-class WelcomeScreen extends StatelessWidget {
+class WelcomeScreen extends StatefulWidget {
   const WelcomeScreen({super.key});
 
   @override
+  State<WelcomeScreen> createState() => _WelcomeScreenState();
+}
+
+class _WelcomeScreenState extends State<WelcomeScreen>
+    with SingleTickerProviderStateMixin {
+  final ScrollController _scrollController = ScrollController();
+  double _scrollOffset = 0.0;
+  late AnimationController _waveController;
+
+  @override
+  void initState() {
+    super.initState();
+    _waveController = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 8),
+    )..repeat();
+    _scrollController.addListener(_handleScroll);
+  }
+
+  void _handleScroll() {
+    if (!_scrollController.hasClients) return;
+    final newOffset = _scrollController.offset;
+    if (newOffset != _scrollOffset && mounted) {
+      setState(() {
+        _scrollOffset = newOffset;
+      });
+    }
+  }
+
+  void _handleContentDragUpdate(DragUpdateDetails details) {
+    if (!_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    final nextOffset = (_scrollController.offset - details.delta.dy).clamp(
+      position.minScrollExtent,
+      position.maxScrollExtent,
+    );
+    _scrollController.jumpTo(nextOffset.toDouble());
+  }
+
+  void _handleContentDragEnd(DragEndDetails details) {
+    if (!_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    final velocity = -details.velocity.pixelsPerSecond.dy;
+    final targetOffset = (_scrollController.offset + velocity * 0.12)
+        .clamp(position.minScrollExtent, position.maxScrollExtent)
+        .toDouble();
+
+    if ((targetOffset - _scrollController.offset).abs() < 1) return;
+
+    _scrollController.animateTo(
+      targetOffset,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.decelerate,
+    );
+  }
+
+  void _handleContentPointerSignal(PointerSignalEvent event) {
+    if (!_scrollController.hasClients) return;
+    if (event is PointerScrollEvent) {
+      final position = _scrollController.position;
+      final nextOffset = (_scrollController.offset + event.scrollDelta.dy)
+          .clamp(position.minScrollExtent, position.maxScrollExtent);
+
+      if (nextOffset != _scrollController.offset) {
+        _scrollController.jumpTo(nextOffset.toDouble());
+      }
+    }
+  }
+
+  void _handleContentPanZoomUpdate(PointerPanZoomUpdateEvent event) {
+    if (!_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    final nextOffset = (_scrollController.offset - event.panDelta.dy)
+        .clamp(position.minScrollExtent, position.maxScrollExtent);
+    _scrollController.jumpTo(nextOffset.toDouble());
+  }
+
+  @override
+  void dispose() {
+    _scrollController.removeListener(_handleScroll);
+    _scrollController.dispose();
+    _waveController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final screenHeight = MediaQuery.of(context).size.height;
+    final screenWidth = MediaQuery.of(context).size.width;
+    final topPadding = MediaQuery.of(context).padding.top;
+
+    final double totalScrollSpace = screenHeight * 10.0;
+    final double rawProgress =
+        (_scrollOffset / (screenHeight * 3.0)).clamp(0.0, 1.0);
+    final double rawProgress3 =
+        ((_scrollOffset - (screenHeight * 3.0)) / (screenHeight * 3.0))
+            .clamp(0.0, 1.0);
+    final double rawProgress4 =
+        ((_scrollOffset - (screenHeight * 6.0)) / (screenHeight * 3.0))
+            .clamp(0.0, 1.0);
+
+    final double firstZoom =
+        1.0 + (smoothStep((rawProgress / 0.65).clamp(0.0, 1.0)) * 0.12);
+    final double secondZoom = 1.12 -
+        (smoothStep(((rawProgress - 0.65) / 0.35).clamp(0.0, 1.0)) * 0.12);
+    final double thirdZoom = 1.12 -
+        (smoothStep(((rawProgress3 - 0.65) / 0.35).clamp(0.0, 1.0)) * 0.12);
+    final double fourthZoom = 1.12 -
+        (smoothStep(((rawProgress4 - 0.65) / 0.35).clamp(0.0, 1.0)) * 0.12);
+
+    final double heightFactor = smoothStep(rawProgress) * 1.5;
+    final double heightFactor3 = smoothStep(rawProgress3) * 1.5;
+    final double heightFactor4 = smoothStep(rawProgress4) * 1.5;
+
+    final double secondFade =
+        smoothStep(((rawProgress - 0.65) / 0.35).clamp(0.0, 1.0));
+    final double thirdFade =
+        smoothStep(((rawProgress3 - 0.65) / 0.35).clamp(0.0, 1.0));
+    final double fourthFade =
+        smoothStep(((rawProgress4 - 0.65) / 0.35).clamp(0.0, 1.0));
+    final double thirdCarouselExitFade =
+        1.0 - smoothStep((rawProgress4 / 0.5).clamp(0.0, 1.0));
+
+    final double underwaterTop = screenHeight * 0.46;
+    final double headerTop = topPadding + 24.0;
+
+    final double underwaterFade =
+        smoothStep(((rawProgress - 0.45) / 0.13).clamp(0.0, 1.0));
+    final double titleMovement =
+        smoothStep(((rawProgress - 0.62) / 0.24).clamp(0.0, 1.0));
+    final double titleTop =
+        underwaterTop + (headerTop - underwaterTop) * titleMovement;
+    final double underwaterLayerOpacity =
+        underwaterFade * 0.42 * (1.0 - titleMovement);
+
+    final double underwaterFade3 =
+        smoothStep(((rawProgress3 - 0.45) / 0.13).clamp(0.0, 1.0));
+    final double titleMovement3 =
+        smoothStep(((rawProgress3 - 0.62) / 0.24).clamp(0.0, 1.0));
+    final double titleTop3 =
+        underwaterTop + (headerTop - underwaterTop) * titleMovement3;
+    final double underwaterLayerOpacity3 =
+        underwaterFade3 * 0.42 * (1.0 - titleMovement3);
+
+    final double underwaterFade4 =
+        smoothStep(((rawProgress4 - 0.45) / 0.13).clamp(0.0, 1.0));
+    final double titleMovement4 =
+        smoothStep(((rawProgress4 - 0.62) / 0.24).clamp(0.0, 1.0));
+    final double titleTop4 =
+        underwaterTop + (headerTop - underwaterTop) * titleMovement4;
+    final double underwaterLayerOpacity4 =
+        underwaterFade4 * 0.42 * (1.0 - titleMovement4);
+
     return Scaffold(
-      // Gradient background: bg-gradient-to-br from-blue-50 to-white
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              Color(0xFFEFF6FF), // blue-50
-              Colors.white,
-            ],
-          ),
-        ),
-        child: SafeArea(
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _buildNavbar(context),
-                const SizedBox(height: 24),
-                _buildHero(context),
-                const SizedBox(height: 48),
-                _buildCaraKerja(),
-                const SizedBox(height: 48),
-                _buildKeunggulan(),
-                const SizedBox(height: 48),
-                // Footer (sesuai kode blade yang dikosongkan)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 24),
-                  child: Text(
-                    '',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: Colors.grey, fontSize: 14),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  // --- NAVBAR ---
-  Widget _buildNavbar(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 16.0),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      backgroundColor: const Color(0xFF040810),
+      body: Stack(
         children: [
-          Row(
-            children: [
-              Image.asset(
-                'assets/logo.jpeg',
-                width: 32,
-                height: 32,
-                fit: BoxFit.contain,
-                errorBuilder: (context, error, stackTrace) => 
-                    const Icon(Icons.water_drop, color: Colors.blue),
-              ),
-              const SizedBox(width: 8),
-              const Text(
-                'WaterCharger',
-                style: TextStyle(
-                  fontWeight: FontWeight.w600,
-                  fontSize: 18,
-                  color: Color(0xFF1F2937), // gray-800
-                ),
-              ),
-            ],
-          ),
-          // Tombol Login / Daftar pojok kanan atas
-          ElevatedButton(
-            onPressed: () {
-              Navigator.pushNamed(context, AppRoutes.login);
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF2563EB), // blue-600
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-              elevation: 2,
-            ),
-            child: const Text(
-              'Login / Daftar →',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // --- HERO SECTION ---
-  Widget _buildHero(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 24.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-            decoration: BoxDecoration(
-              color: const Color(0xFFDBEAFE), // blue-100
-              borderRadius: BorderRadius.circular(999),
-            ),
-            child: const Text(
-              'Ramah Lingkungan & Praktis',
-              style: TextStyle(
-                color: Color(0xFF2563EB), // blue-600
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          const Text(
-            'Isi Ulang Air Minum\nLebih Mudah & Digital',
-            style: TextStyle(
-              fontSize: 32,
-              fontWeight: FontWeight.bold,
-              height: 1.2,
-              color: Color(0xFF1F2937),
-            ),
-          ),
-          const SizedBox(height: 16),
-          const Text(
-            'Solusi praktis isi ulang air minum dengan pembayaran QRIS. Kurangi sampah plastik, hemat waktu, dan ramah lingkungan.',
-            style: TextStyle(
-              fontSize: 16,
-              color: Color(0xFF4B5563), // gray-600
-              height: 1.5,
-            ),
-          ),
-          const SizedBox(height: 24),
-          
-          // Tombol Mulai Sekarang (Mengarahkan ke Login)
-          ElevatedButton(
-            onPressed: () {
-              Navigator.pushNamed(context, AppRoutes.login);
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF2563EB), // blue-600
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-              elevation: 2,
-            ),
-            child: const Text(
-              'Mulai Sekarang →',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
-            ),
-          ),
-          const SizedBox(height: 40),
-          
-          Center(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(16),
-              child: Container(
-                constraints: const BoxConstraints(maxWidth: 450),
-                child: AspectRatio(
-                  aspectRatio: 1,
-                  child: Image.asset(
-                    'assets/cover.jpeg',
-                    fit: BoxFit.cover,
-                    errorBuilder: (context, error, stackTrace) => Container(
-                      color: Colors.blue.shade100,
-                      child: const Icon(Icons.image, size: 100, color: Colors.blue),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // --- CARA KERJA SECTION ---
-  Widget _buildCaraKerja() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 24.0),
-      child: Column(
-        children: [
-          _buildInfoCard(
-            number: '1',
-            imagePath: 'assets/ikonambil.png',
-            title: 'Pilih Volume',
-            subtitle: 'Pilih 600ml, 1L, atau custom.',
-          ),
-          const SizedBox(height: 16),
-          _buildInfoCard(
-            number: '2',
-            imagePath: 'assets/qris.jpeg',
-            title: 'Bayar QRIS',
-            subtitle: 'Scan QR dengan e-wallet favorit.',
-          ),
-          const SizedBox(height: 16),
-          _buildInfoCard(
-            number: '3',
-            imagePath: 'assets/ikonpilihair.png',
-            title: 'Ambil Air',
-            subtitle: 'Masukkan kode dan ambil air.',
-          ),
-        ],
-      ),
-    );
-  }
-
-  // --- KEUNGGULAN SECTION ---
-  Widget _buildKeunggulan() {
-    return Container(
-      color: const Color(0xFFF9FAFB), // gray-50
-      padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 24),
-      child: Column(
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-            decoration: BoxDecoration(
-              color: const Color(0xFFDCFCE7), // green-100
-              borderRadius: BorderRadius.circular(999),
-            ),
-            child: const Text(
-              'Kenapa WaterCharger?',
-              style: TextStyle(
-                color: Color(0xFF16A34A), // green-600
-                fontSize: 14,
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          const Text(
-            'Lebih dari Sekadar Isi Ulang',
-            style: TextStyle(
-              fontSize: 24,
-              fontWeight: FontWeight.bold,
-              color: Color(0xFF1F2937),
-            ),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 32),
-          
-          _buildInfoCard(
-            number: '1',
-            emoji: '🌱',
-            title: 'Ramah Lingkungan',
-            titleColor: const Color(0xFF16A34A),
-            subtitle: 'Mengurangi plastik sekali pakai.',
-          ),
-          const SizedBox(height: 16),
-          _buildInfoCard(
-            number: '2',
-            emoji: '⚡',
-            title: 'Cepat & Praktis',
-            titleColor: const Color(0xFF2563EB),
-            subtitle: 'Transaksi cepat dan efisien.',
-          ),
-          const SizedBox(height: 16),
-          _buildInfoCard(
-            number: '3',
-            emoji: '🛡️',
-            title: 'Aman & Terpercaya',
-            titleColor: const Color(0xFF9333EA),
-            subtitle: 'Sistem terenkripsi & aman.',
-          ),
-        ],
-      ),
-    );
-  }
-
-  // REUSABLE CARD
-  Widget _buildInfoCard({
-    required String number,
-    String? imagePath,
-    String? emoji,
-    required String title,
-    Color titleColor = const Color(0xFF1F2937),
-    required String subtitle,
-  }) {
-    return Stack(
-      children: [
-        Container(
-          width: double.infinity,
-          margin: const EdgeInsets.only(top: 12, right: 12),
-          padding: const EdgeInsets.all(24),
-          decoration: BoxDecoration(
-            color: const Color(0xFFEFF6FF), // blue-50
-            borderRadius: BorderRadius.circular(16),
-            boxShadow: [
-              BoxShadow(
-                // ignore: deprecated_member_use
-                color: Colors.black.withOpacity(0.05),
-                blurRadius: 10,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
-          child: Column(
-            children: [
-              Container(
-                width: 64,
-                height: 64,
-                decoration: const BoxDecoration(
-                  color: Colors.white,
-                  shape: BoxShape.circle,
-                ),
-                alignment: Alignment.center,
-                child: emoji != null
-                    ? Text(emoji, style: const TextStyle(fontSize: 24))
-                    : Image.asset(
-                        imagePath!,
-                        width: 32,
-                        height: 32,
-                        errorBuilder: (context, error, stackTrace) =>
-                            const Icon(Icons.image, color: Colors.blue),
+          Positioned.fill(
+            child: Listener(
+              onPointerSignal: _handleContentPointerSignal,
+              onPointerPanZoomUpdate: _handleContentPanZoomUpdate,
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onVerticalDragUpdate: _handleContentDragUpdate,
+                onVerticalDragEnd: _handleContentDragEnd,
+                child: Stack(
+                  children: [
+                    SingleChildScrollView(
+                      controller: _scrollController,
+                      physics: const PageScrollPhysics(
+                        parent: ClampingScrollPhysics(),
                       ),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                title,
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: titleColor,
+                      child: SizedBox(
+                        height: totalScrollSpace,
+                        width: screenWidth,
+                      ),
+                    ),
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: Transform.scale(
+                          scale: fourthZoom,
+                          child: Image.asset(
+                            'assets/images/bg4.jpeg',
+                            width: double.infinity,
+                            height: double.infinity,
+                            fit: BoxFit.cover,
+                            alignment: Alignment.center,
+                            filterQuality: FilterQuality.high,
+                          ),
+                        ),
+                      ),
+                    ),
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: AnimatedBuilder(
+                          animation: _waveController,
+                          builder: (context, child) {
+                            return ClipPath(
+                              clipper: WaveAboveClipper(
+                                heightFactor: heightFactor4,
+                                animationValue: _waveController.value,
+                              ),
+                              child: Transform.scale(
+                                scale: thirdZoom,
+                                child: Image.asset(
+                                  'assets/images/bg3.jpeg',
+                                  width: double.infinity,
+                                  height: double.infinity,
+                                  fit: BoxFit.cover,
+                                  alignment: Alignment.center,
+                                  filterQuality: FilterQuality.high,
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: AnimatedBuilder(
+                          animation: _waveController,
+                          builder: (context, child) {
+                            return ClipPath(
+                              clipper: WaveAboveClipper(
+                                heightFactor: heightFactor3,
+                                animationValue: _waveController.value,
+                              ),
+                              child: Transform.scale(
+                                scale: secondZoom,
+                                child: Image.asset(
+                                  'assets/images/bg2.jpeg',
+                                  width: double.infinity,
+                                  height: double.infinity,
+                                  fit: BoxFit.cover,
+                                  alignment: Alignment.center,
+                                  filterQuality: FilterQuality.high,
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: AnimatedBuilder(
+                          animation: _waveController,
+                          builder: (context, child) {
+                            return ClipPath(
+                              clipper: WaveAboveClipper(
+                                heightFactor: heightFactor,
+                                animationValue: _waveController.value,
+                              ),
+                              child: Transform.scale(
+                                scale: firstZoom,
+                                child: Image.asset(
+                                  'assets/images/bg1.jpeg',
+                                  width: double.infinity,
+                                  height: double.infinity,
+                                  fit: BoxFit.cover,
+                                  alignment: Alignment.center,
+                                  filterQuality: FilterQuality.high,
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                    Positioned.fill(
+                      child: AnimatedBuilder(
+                        animation: _waveController,
+                        builder: (context, child) {
+                          return ClipPath(
+                            clipper: WaveAboveClipper(
+                              heightFactor: heightFactor,
+                              animationValue: _waveController.value,
+                            ),
+                            child: Align(
+                              alignment: const Alignment(0, 0.30),
+                              child: Transform.translate(
+                                offset: const Offset(0, 150),
+                                child: SizedBox(
+                                  width: 160,
+                                  height: 52,
+                                  child: InkWell(
+                                    onTap: () => showWelcomeLoginModal(context),
+                                    child: Transform.scale(
+                                      scale: 15,
+                                      alignment: Alignment.center,
+                                      child: Image.asset(
+                                        'assets/images/tombol_login.png',
+                                        width: screenWidth * 0.55,
+                                        height: screenWidth * 0.24,
+                                        fit: BoxFit.contain,
+                                        filterQuality: FilterQuality.high,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: AnimatedBuilder(
+                          animation: _waveController,
+                          builder: (context, child) {
+                            return CustomPaint(
+                              painter: ResponsiveWavePainter(
+                                heightFactor: heightFactor,
+                                animationValue: _waveController.value,
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                    Positioned.fill(
+                      child: AnimatedBuilder(
+                        animation: _waveController,
+                        builder: (context, child) {
+                          return ClipPath(
+                            clipper: WaveAboveClipper(
+                              heightFactor: heightFactor3,
+                              animationValue: _waveController.value,
+                            ),
+                            child: Stack(
+                              children: [
+                                Center(
+                                  child: IgnorePointer(
+                                    ignoring: secondFade < 0.95,
+                                    child: Opacity(
+                                      opacity: secondFade,
+                                      child: const CharacterSection(),
+                                    ),
+                                  ),
+                                ),
+                                Positioned(
+                                  top: titleTop,
+                                  left: 28,
+                                  child: IgnorePointer(
+                                    child: Opacity(
+                                      opacity: underwaterLayerOpacity,
+                                      child: Text(
+                                        'Pengenalan Project',
+                                        style: GoogleFonts.playfairDisplay(
+                                          color: Colors.black,
+                                          fontSize: 30,
+                                          fontWeight: FontWeight.w900,
+                                          letterSpacing: 1.7,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: AnimatedBuilder(
+                          animation: _waveController,
+                          builder: (context, child) {
+                            return CustomPaint(
+                              painter: ResponsiveWavePainter(
+                                heightFactor: heightFactor3,
+                                animationValue: _waveController.value,
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: AnimatedBuilder(
+                          animation: _waveController,
+                          builder: (context, child) {
+                            return CustomPaint(
+                              painter: ResponsiveWavePainter(
+                                heightFactor: heightFactor4,
+                                animationValue: _waveController.value,
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      top: titleTop3,
+                      left: 28,
+                      child: IgnorePointer(
+                        child: Opacity(
+                          opacity: underwaterLayerOpacity3,
+                          child: Text(
+                            'Cara Kerja Mesin',
+                            style: GoogleFonts.playfairDisplay(
+                              color: Colors.black,
+                              fontSize: 30,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 1.7,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      top: titleTop4,
+                      left: 28,
+                      child: IgnorePointer(
+                        child: Opacity(
+                          opacity: underwaterLayerOpacity4,
+                          child: Text(
+                            'Manfaat Mesin',
+                            style: GoogleFonts.playfairDisplay(
+                              color: Colors.black,
+                              fontSize: 30,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 1.7,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    FeatureCarouselSection(
+                      pageIndex: 3,
+                      ignorePointer: thirdFade < 0.95 || fourthFade > 0.0,
+                      opacity: thirdFade * thirdCarouselExitFade,
+                    ),
+                    FeatureCarouselSection(
+                      pageIndex: 4,
+                      ignorePointer: fourthFade < 0.95,
+                      opacity: fourthFade,
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 4),
-              Text(
-                subtitle,
-                style: const TextStyle(
-                  fontSize: 14,
-                  color: Color(0xFF4B5563),
-                ),
-                textAlign: TextAlign.center,
-              ),
-            ],
-          ),
-        ),
-        Positioned(
-          top: 0,
-          right: 0,
-          child: Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: const Color(0xFF2563EB),
-              shape: BoxShape.circle,
-              border: Border.all(color: Colors.white, width: 2),
-            ),
-            alignment: Alignment.center,
-            child: Text(
-              number,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-              ),
             ),
           ),
-        ),
-      ],
+          WelcomeTopBar(
+            onLoginTap: () => showWelcomeLoginModal(context),
+          ),
+        ],
+      ),
     );
   }
 }

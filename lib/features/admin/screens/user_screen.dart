@@ -1,6 +1,8 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../services/admin_service.dart';
 import 'main_layout.dart';
+import 'package:watercharger/core/constants/api_endpoints.dart';
 
 class UserScreen extends StatefulWidget {
   const UserScreen({super.key});
@@ -242,21 +244,64 @@ class _UserScreenState extends State<UserScreen> {
                     int index = entry.key + 1;
                     var u = entry.value;
 
+                    String userName = u['name']?.toString().trim() ?? '';
+                    
+                    // FIX: Fallback pakai Icon Person bawaan biar sama persis kayak di profil user
+                    Widget defaultAvatarWidget = const CircleAvatar(
+                      backgroundColor: Color(0xFF1a1a1a),
+                      radius: 15,
+                      child: Icon(Icons.person, color: Colors.white, size: 18),
+                    );
+
                     Widget fotoWidget;
-                    if (u['profile_picture'] != null && u['profile_picture'].toString().isNotEmpty) {
-                      fotoWidget = CircleAvatar(backgroundImage: NetworkImage(u['profile_picture']), radius: 15);
+                    String? imagePath = u['profile_picture'] ?? u['photo'] ?? u['avatar'] ?? u['image'] ?? u['profile_photo_url'];
+
+                    if (imagePath != null && imagePath.toString().trim().isNotEmpty) {
+                      String finalData = imagePath.toString().trim();
+                      
+                      if (finalData.startsWith('data:image') || (finalData.length > 200 && !finalData.startsWith('http'))) {
+                        try {
+                          String base64String = finalData.contains(',') ? finalData.split(',').last : finalData;
+                          base64String = base64String.replaceAll(RegExp(r'\s+'), ''); 
+                          
+                          fotoWidget = ClipOval(
+                            child: Image.memory(
+                              base64Decode(base64String),
+                              width: 30,
+                              height: 30,
+                              fit: BoxFit.cover,
+                              errorBuilder: (context, error, stackTrace) => defaultAvatarWidget, 
+                            ),
+                          );
+                        } catch (e) {
+                          fotoWidget = defaultAvatarWidget;
+                        }
+                      } else {
+                        String url = finalData;
+                        if (!url.startsWith('http')) {
+                          String baseUrl = ApiEndpoints.baseApi.replaceAll(RegExp(r'/api$'), '');
+                          url = url.startsWith('/') ? '$baseUrl$url' : '$baseUrl/$url';
+                        }
+                        
+                        fotoWidget = ClipOval(
+                          child: Image.network(
+                            url,
+                            width: 30,
+                            height: 30,
+                            fit: BoxFit.cover,
+                            errorBuilder: (context, error, stackTrace) => defaultAvatarWidget, 
+                          ),
+                        );
+                      }
                     } else {
-                      fotoWidget = CircleAvatar(
-                        backgroundColor: const Color(0xFF1a1a1a),
-                        radius: 15,
-                        child: Text(u['name'].toString().substring(0, 1).toUpperCase(), style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold)),
-                      );
+                      // Kalau database ngirim null atau '', langsung tampilin default icon person
+                      fotoWidget = defaultAvatarWidget;
                     }
 
                     return DataRow(cells: [
                       DataCell(Center(child: Text(index.toString(), style: const TextStyle(color: Colors.grey)))),
                       DataCell(Center(child: fotoWidget)),
-                      DataCell(Center(child: Text(u['name']?.toString() ?? '-', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF1a1a1a))))),
+                      DataCell(Center(child: Text(userName.isEmpty ? '-' : userName, textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF1a1a1a))))),
                       DataCell(Center(child: Text(u['email']?.toString() ?? '-', textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFF444444))))),
                       DataCell(Center(child: Text(u['phone_number']?.toString() ?? '-', textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFF444444))))),
                       DataCell(Center(

@@ -20,8 +20,10 @@ class _SystemLogsScreenState extends State<SystemLogsScreen> {
   void initState() {
     super.initState();
     _fetchData();
-    _refreshTimer = Timer.periodic(const Duration(seconds: 10), (timer) {
-      _fetchData(isBackground: true);
+    _refreshTimer = Timer.periodic(const Duration(seconds: 3), (timer) {
+      if (mounted) {
+        _fetchData(isBackground: true);
+      }
     });
   }
 
@@ -51,24 +53,11 @@ class _SystemLogsScreenState extends State<SystemLogsScreen> {
     }
   }
 
-  String _timeAgo(String? dateTimeStr) {
-    if (dateTimeStr == null) return '-';
-    DateTime date = DateTime.tryParse(dateTimeStr) ?? DateTime.now();
-    Duration diff = DateTime.now().difference(date);
-    
-    if (diff.inDays > 365) return '${(diff.inDays / 365).floor()} years ago';
-    if (diff.inDays > 30) return '${(diff.inDays / 30).floor()} months ago';
-    if (diff.inDays > 0) return '${diff.inDays} days ago';
-    if (diff.inHours > 0) return '${diff.inHours} hours ago';
-    if (diff.inMinutes > 0) return '${diff.inMinutes} minutes ago';
-    return 'Just now';
-  }
-
   @override
   Widget build(BuildContext context) {
     return AdminMainLayout(
       body: _isLoading 
-        ? const Center(child: CircularProgressIndicator(color: Colors.red))
+        ? const Center(child: CircularProgressIndicator(color: Color(0xFF1a56db)))
         : RefreshIndicator(
             onRefresh: () async {
               await _fetchData();
@@ -79,21 +68,20 @@ class _SystemLogsScreenState extends State<SystemLogsScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // --- HEADER: Icon Bug + Judul + Badge Jumlah Log ---
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Row(
                         children: [
-                          const Icon(Icons.bug_report, color: Color(0xFFdc3545), size: 24),
+                          const Icon(Icons.history, color: Color(0xFF1a56db), size: 24),
                           const SizedBox(width: 8),
-                          const Text('Daftar Error Mesin', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Color(0xFF1a1a1a))),
+                          const Text('Daftar Aktivitas Mesin', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Color(0xFF1a1a1a))),
                         ],
                       ),
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFdc3545), 
+                          color: const Color(0xFF1a56db), 
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: Text('${_logs.length} Logs', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
@@ -102,12 +90,11 @@ class _SystemLogsScreenState extends State<SystemLogsScreen> {
                   ),
                   const SizedBox(height: 20),
 
-                  // --- LIST ERROR LOGS ---
                   if (_logs.isEmpty)
                     const Center(
                       child: Padding(
                         padding: EdgeInsets.symmetric(vertical: 40),
-                        child: Text('Hore! Tidak ada error mesin saat ini.', style: TextStyle(color: Colors.grey, fontWeight: FontWeight.bold)),
+                        child: Text('Tidak ada riwayat aktivitas mesin saat ini.', style: TextStyle(color: Colors.grey, fontWeight: FontWeight.bold)),
                       ),
                     )
                   else
@@ -116,21 +103,21 @@ class _SystemLogsScreenState extends State<SystemLogsScreen> {
                       String message = '';
                       Color borderColor = Colors.grey;
 
-                      // FIX: Menangani semua notifikasi dari Backend secara akurat
                       if (status == 'OFFLINE') {
-                        message = 'KONEKSI TERPUTUS! Mesin tidak merespon.';
+                        message = 'KONEKSI TERPUTUS! Mesin berhenti merespon jaringan.';
                         borderColor = const Color(0xFFdc3545);
                       } else if (status == 'MAINTENANCE') {
-                        message = 'MODE PERBAIKAN! Mesin sedang dimatikan sementara.';
+                        message = 'MODE PERBAIKAN! Mesin di-set ke mode maintenance.';
                         borderColor = Colors.amber.shade700;
                       } else if (status == 'ONLINE') {
-                        message = 'SISTEM STABIL! Mesin kembali terhubung dan berjalan normal.';
+                        message = 'SISTEM KEMBALI STABIL! Mesin sudah online kembali.';
                         borderColor = Colors.green;
                       } else {
-                        // Jaga-jaga kalau ada status aneh
-                        message = 'AIR HABIS! Segera isi ulang galon.';
-                        borderColor = const Color(0xFFdc3545);
+                        message = 'Aktivitas Tidak Dikenali ($status)';
+                        borderColor = Colors.grey;
                       }
+
+                      String timeString = log['received_at']?.toString() ?? '-';
 
                       return Container(
                         margin: const EdgeInsets.only(bottom: 12),
@@ -154,7 +141,7 @@ class _SystemLogsScreenState extends State<SystemLogsScreen> {
                                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                   children: [
                                     Text(log['machine_name']?.toString() ?? 'WaterCharger - Pusat', style: const TextStyle(color: Color(0xFF1a56db), fontSize: 12, fontWeight: FontWeight.bold)),
-                                    Text(_timeAgo(log['received_at']), style: const TextStyle(color: Colors.grey, fontSize: 10, fontWeight: FontWeight.w500)),
+                                    Text(timeString, style: const TextStyle(color: Colors.grey, fontSize: 10, fontWeight: FontWeight.w600)),
                                   ],
                                 ),
                                 const SizedBox(height: 8),
@@ -168,10 +155,8 @@ class _SystemLogsScreenState extends State<SystemLogsScreen> {
 
                   const SizedBox(height: 10),
 
-                  // --- TOMBOL BERSIHKAN SEMUA LOG ---
                   OutlinedButton.icon(
                     onPressed: () async {
-                      // FIX: Logika ngehapus semua log dari database
                       bool confirm = await showDialog(
                         context: context,
                         builder: (ctx) => AlertDialog(
@@ -193,7 +178,7 @@ class _SystemLogsScreenState extends State<SystemLogsScreen> {
                         final result = await _adminService.clearSystemLogs();
                         if (mounted) {
                           if (result['success']) {
-                             ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Semua log berhasil dibersihkan!'), backgroundColor: Colors.green));
+                             ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Semua log aktivitas berhasil dibersihkan!'), backgroundColor: Colors.green));
                              _fetchData(); 
                           } else {
                              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result['message']), backgroundColor: Colors.red));

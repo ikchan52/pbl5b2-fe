@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:image_cropper/image_cropper.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'dart:convert';
 import '../services/admin_service.dart';
@@ -23,7 +24,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
   
   bool _isLoading = false;
   
-  // State untuk Foto Profil
   String? _base64Image;
   String _fileName = 'Tidak ada file yang dipilih';
   final ImagePicker _picker = ImagePicker();
@@ -34,31 +34,62 @@ class _ProfileScreenState extends State<ProfileScreen> {
     _loadCurrentProfile();
   }
 
-  // Tarik nama dari Storage biar pas buka ga selalu kosong
   Future<void> _loadCurrentProfile() async {
     String? currentName = await _storage.read(key: 'admin_name');
-    if (currentName != null && mounted) {
+    String? currentPhoto = await _storage.read(key: 'admin_photo');
+    if (mounted) {
       setState(() {
-        _nameController.text = currentName;
+        _nameController.text = (currentName != null && currentName.isNotEmpty) ? currentName : 'Admin';
+        _base64Image = currentPhoto;
       });
-    } else {
-      _nameController.text = 'Admin'; // Default fallback
     }
   }
 
-  // Fungsi buka galeri HP
   Future<void> _pickImage() async {
     try {
-      final XFile? image = await _picker.pickImage(source: ImageSource.gallery, imageQuality: 50);
+      final XFile? image = await _picker.pickImage(source: ImageSource.gallery);
       if (image != null) {
-        final bytes = await image.readAsBytes();
-        final base64String = base64Encode(bytes);
-        
-        setState(() {
-          // Format standar URI biar bisa dibaca web/app dengan gampang
-          _base64Image = 'data:image/jpeg;base64,$base64String'; 
-          _fileName = image.name;
-        });
+        final int originalSize = await image.length();
+        if (originalSize > 2 * 1024 * 1024) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+              content: Text('Gagal! Ukuran foto lebih dari 2MB. Pilih foto lain yang ukurannya lebih kecil.'), 
+              backgroundColor: Colors.red,
+              duration: Duration(seconds: 3),
+            ));
+          }
+          return;
+        }
+
+        CroppedFile? croppedFile = await ImageCropper().cropImage(
+          sourcePath: image.path,
+          aspectRatio: const CropAspectRatio(ratioX: 1, ratioY: 1), 
+          uiSettings: [
+            AndroidUiSettings(
+              toolbarTitle: 'Pangkas Foto',
+              toolbarColor: const Color(0xFF2a2185),
+              toolbarWidgetColor: Colors.white,
+              initAspectRatio: CropAspectRatioPreset.square,
+              lockAspectRatio: true,
+              aspectRatioPresets: [CropAspectRatioPreset.square],
+            ),
+            IOSUiSettings(
+              title: 'Pangkas Foto',
+              aspectRatioLockEnabled: true,
+              aspectRatioPresets: [CropAspectRatioPreset.square],
+            ),
+          ],
+        );
+
+        if (croppedFile != null) {
+          final bytes = await croppedFile.readAsBytes();
+          final base64String = base64Encode(bytes);
+          
+          setState(() {
+            _base64Image = 'data:image/jpeg;base64,$base64String'; 
+            _fileName = croppedFile.path.split('/').last; 
+          });
+        }
       }
     } catch (e) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Gagal membuka galeri foto!'), backgroundColor: Colors.red));
@@ -73,7 +104,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     setState(() => _isLoading = true);
     
-    // Lempar Base64 foto ke API
     final result = await _adminService.updateAdminProfile(
       _nameController.text,
       _passwordController.text,
@@ -83,10 +113,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (mounted) {
       setState(() => _isLoading = false);
       if (result['success']) {
+        // FIX: Simpan juga secara langsung ke FlutterSecureStorage agar sidebar (AdminMainLayout) langsung mendeteksi perubahan nama & foto
+        await _storage.write(key: 'admin_name', value: _nameController.text);
+        if (_base64Image != null && _base64Image!.isNotEmpty) {
+          await _storage.write(key: 'admin_photo', value: _base64Image!);
+        }
+
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Profil berhasil diperbarui!'), backgroundColor: Colors.green));
         _passwordController.clear();
         _confirmPasswordController.clear();
-        // Langsung lempar ke Dashboard biar keliatan hasil perubahannya
+        
         Navigator.pushReplacementNamed(context, AppRoutes.adminDashboard);
       } else {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result['message']), backgroundColor: Colors.red));
@@ -129,23 +165,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   child: Divider(color: Color(0xFFE2E8F0), thickness: 1),
                 ),
                 
-                // --- PREVIEW FOTO PROFIL ---
                 Center(
                   child: Container(
                     width: 80,
-                    height: 80, // Dijadiin bulat 80x80 biar cakep preview-nya
+                    height: 80, 
                     decoration: BoxDecoration(
                       color: Colors.white,
                       shape: BoxShape.circle,
                       border: Border.all(color: const Color(0xFF2a2185), width: 2),
-                      image: _base64Image != null 
+                      image: _base64Image != null && _base64Image!.startsWith('data:image')
                         ? DecorationImage(
                             image: MemoryImage(base64Decode(_base64Image!.split(',').last)), 
                             fit: BoxFit.cover
                           )
                         : null,
                     ),
-                    child: _base64Image == null 
+                    child: (_base64Image == null || !_base64Image!.startsWith('data:image'))
                       ? const Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
@@ -159,7 +194,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
                 const SizedBox(height: 25),
 
-                // --- FORM NAMA LENGKAP ---
                 const Text('Nama Lengkap', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF2d3748))),
                 const SizedBox(height: 8),
                 SizedBox(
@@ -176,11 +210,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
                 const SizedBox(height: 20),
 
-                // --- FORM GANTI FOTO PROFIL (Sekarang bisa diklik!) ---
                 const Text('Ganti Foto Profil', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF2d3748))),
                 const SizedBox(height: 8),
                 GestureDetector(
-                  onTap: _pickImage, // FIX: Fungsi buka galeri dipanggil di sini
+                  onTap: _pickImage, 
                   child: Container(
                     height: 40,
                     decoration: BoxDecoration(
@@ -210,14 +243,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                 ),
                 const SizedBox(height: 6),
-                const Text('Maksimal 2MB (JPG, PNG)', style: TextStyle(fontSize: 11, color: Color(0xFFa0aec0))),
+                const Text('Maksimal 2MB', style: TextStyle(fontSize: 11, color: Color(0xFFa0aec0))),
                 
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 20),
                   child: Divider(color: Color(0xFFE2E8F0), thickness: 1),
                 ),
 
-                // --- FORM GANTI PASSWORD ---
                 const Text('Ganti Password (Opsional)', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.blue)),
                 const SizedBox(height: 12),
                 SizedBox(
@@ -253,7 +285,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
                 const SizedBox(height: 30),
 
-                // --- TOMBOL BATAL & SIMPAN ---
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [

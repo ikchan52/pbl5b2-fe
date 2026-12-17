@@ -1,15 +1,16 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:watercharger/core/constants/api_endpoints.dart'; 
-import 'package:flutter_secure_storage/flutter_secure_storage.dart'; 
+import 'package:shared_preferences/shared_preferences.dart'; // <-- Ganti FlutterSecureStorage dengan SharedPreferences[cite: 23]
 import '../../../core/service_locator.dart'; 
 import '../../auth/services/auth_service.dart';
 
 class UserService {
-  final _storage = const FlutterSecureStorage();
-
   Future<Map<String, String>> _getHeaders() async {
-    String? token = await _storage.read(key: 'auth_token');
+    final prefs = await SharedPreferences.getInstance();
+    // Ambil token yang disimpan oleh AuthService di SharedPreferences
+    String? token = prefs.getString('auth_token') ?? prefs.getString('admin_auth_token'); 
+    
     return {
       'Content-Type': 'application/json',
       'Accept': 'application/json',
@@ -94,19 +95,25 @@ class UserService {
   Future<Map<String, dynamic>> updateProfile({
     required String name,
     required String phone,
+    String? profilePicture,
   }) async {
     try {
       final userId = getIt<AuthService>().currentUser?['id'];
 
-      // FIX: Kasih timeout biar gak silent error kalau koneksi putus
+      Map<String, dynamic> bodyData = {
+        'id': userId, 
+        'name': name,
+        'phone_number': phone,
+      };
+
+      if (profilePicture != null && profilePicture.isNotEmpty) {
+        bodyData['profile_picture'] = profilePicture;
+      }
+
       final response = await http.put(
         Uri.parse(ApiEndpoints.userProfileUpdate), 
         headers: await _getHeaders(),
-        body: jsonEncode({
-          'id': userId, 
-          'name': name,
-          'phone_number': phone,
-        }),
+        body: jsonEncode(bodyData),
       ).timeout(const Duration(seconds: 10));
 
       if (response.statusCode == 200) {

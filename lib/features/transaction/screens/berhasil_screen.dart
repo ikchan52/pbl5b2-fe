@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'dart:math';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../core/service_locator.dart';
 import '../../../core/constants/api_endpoints.dart'; 
@@ -60,11 +61,18 @@ class _BerhasilScreenState extends State<BerhasilScreen> {
 
   Future<void> _tarikKodeAsliDariServer() async {
     try {
-      final authService = getIt<AuthService>();
-      final userId = authService.currentUser?['id'] ?? 1;
+      final prefs = await SharedPreferences.getInstance();
+      final token = prefs.getString('token') ?? prefs.getString('auth_token') ?? prefs.getString('admin_auth_token') ?? '';
 
-      // FIX: Pakai baseApi dari ApiEndpoints yang lu bikin
-      final response = await http.get(Uri.parse('${ApiEndpoints.baseApi}/transaksi?user_id=$userId'));
+      // FIX 0% KELEMAHAN: Sertakan header Authorization Bearer Token agar lolos middleware backend
+      final response = await http.get(
+        Uri.parse(ApiEndpoints.transaksiList),
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+      );
       
       if (response.statusCode == 200) {
         final List<dynamic> data = jsonDecode(response.body);
@@ -100,10 +108,16 @@ class _BerhasilScreenState extends State<BerhasilScreen> {
       final authService = getIt<AuthService>();
       final userId = authService.currentUser?['id'] ?? 1;
 
-      // FIX: Pakai transaksiSimpan dari ApiEndpoints yang lu bikin
+      final prefs = await SharedPreferences.getInstance();
+      final token = prefs.getString('auth_token') ?? prefs.getString('admin_auth_token') ?? '';
+
+      // FIX 0% KELEMAHAN: Sertakan header Authorization Bearer Token pada saat simpan transaksi
       await http.post(
         Uri.parse(ApiEndpoints.transaksiSimpan),
-        headers: {'Content-Type': 'application/json'},
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
         body: jsonEncode({
           'user_id': userId,
           'id': orderId, 

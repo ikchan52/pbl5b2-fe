@@ -10,6 +10,7 @@ import '../../features/transaction/screens/pilih_air_screen.dart';
 import '../../features/transaction/screens/pembayaran_screen.dart';
 import '../../features/transaction/screens/berhasil_screen.dart';
 import '../../features/transaction/screens/gagal_screen.dart';
+import '../../features/transaction/screens/pilih_air_poin_screen.dart';
 
 // Import Screen Admin
 import '../../features/admin/screens/dashboard_screen.dart'; 
@@ -32,7 +33,7 @@ class AppRoutes {
   static const String pembayaran = '/user/pembayaran';
   static const String berhasil = '/user/berhasil';
   static const String gagal = '/user/gagal';
-
+  static const String pilihAirPoin = '/user/pilihAirPoin';
   // --- ADMIN ROUTES ---
   static const String adminDashboard = '/admin/dashboard';
   static const String adminProfile = '/admin/profile';
@@ -84,6 +85,8 @@ class AppRoutes {
         return _fadeRoute(const BerhasilScreen(), settings);
       case gagal:
         return _fadeRoute(const GagalScreen(), settings);
+      case pilihAirPoin:
+        return _slideUpRoute(const PilihAirPoinScreen(), settings);
 
       default:
         return MaterialPageRoute(

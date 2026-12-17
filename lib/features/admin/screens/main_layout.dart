@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'dart:convert';
 import '../../../core/routes/app_routes.dart';
+import '../../../core/service_locator.dart'; // FIX: Tambahkan import service_locator
+import '../../auth/services/auth_service.dart'; // FIX: Tambahkan import auth_service
 
 class AdminMainLayout extends StatefulWidget {
   final Widget body;
@@ -24,7 +26,6 @@ class _AdminMainLayoutState extends State<AdminMainLayout> {
     _loadAdminData();
   }
 
-  // Narik data nama & foto dari Secure Storage
   Future<void> _loadAdminData() async {
     String? name = await _storage.read(key: 'admin_name');
     String? photo = await _storage.read(key: 'admin_photo');
@@ -37,7 +38,6 @@ class _AdminMainLayoutState extends State<AdminMainLayout> {
     }
   }
 
-  // Widget helper buat nampilin foto bunder
   Widget _buildProfileImage(double size, {double borderWidth = 2}) {
     // Kalau ada fotonya
     if (_adminPhoto != null && _adminPhoto!.startsWith('data:image')) {
@@ -53,16 +53,16 @@ class _AdminMainLayoutState extends State<AdminMainLayout> {
       );
     }
     
-    // FIX: Kalau gak ada foto, tampilkan Icon Orang Abu-abu
+    // Kalau gak ada foto, tampilkan Icon Orang Abu-abu
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: Colors.grey.shade300, // Background abu-abu muda
+        color: Colors.grey.shade300, 
         shape: BoxShape.circle,
         border: Border.all(color: Colors.white, width: borderWidth),
       ),
-      child: Icon(Icons.person, color: Colors.grey.shade500, size: size * 0.6), // Icon orang abu-abu gelap
+      child: Icon(Icons.person, color: Colors.grey.shade500, size: size * 0.6), 
     );
   }
 
@@ -73,7 +73,6 @@ class _AdminMainLayoutState extends State<AdminMainLayout> {
     return Scaffold(
       backgroundColor: const Color(0xFFF4F6F9), 
       
-      // --- APPBAR ---
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
@@ -81,10 +80,19 @@ class _AdminMainLayoutState extends State<AdminMainLayout> {
         automaticallyImplyLeading: false,
         title: Row(
           children: [
-            Container(
-              padding: const EdgeInsets.all(6),
-              decoration: BoxDecoration(color: const Color(0xFF1a56db), borderRadius: BorderRadius.circular(8)),
-              child: const Icon(Icons.water_drop, color: Colors.white, size: 18),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: Image.asset(
+                'assets/logo.jpeg',
+                width: 32,
+                height: 32,
+                fit: BoxFit.cover,
+                errorBuilder: (context, error, stackTrace) => Container(
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(color: const Color(0xFF1a56db), borderRadius: BorderRadius.circular(8)),
+                  child: const Icon(Icons.water_drop, color: Colors.white, size: 18),
+                ),
+              ),
             ),
             const SizedBox(width: 10),
             const Text('WaterCharger', style: TextStyle(color: Color(0xFF1a56db), fontWeight: FontWeight.bold, fontSize: 18)),
@@ -104,7 +112,6 @@ class _AdminMainLayoutState extends State<AdminMainLayout> {
         ],
       ),
       
-      // --- DRAWER (SIDEBAR KIRI) ---
       drawer: Drawer(
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.only(topRight: Radius.circular(20), bottomRight: Radius.circular(20)),
@@ -120,7 +127,6 @@ class _AdminMainLayoutState extends State<AdminMainLayout> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  // Tampilan Foto di Sidebar
                   _buildProfileImage(80),
                   const SizedBox(height: 15),
                   Text(_adminName, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
@@ -135,9 +141,17 @@ class _AdminMainLayoutState extends State<AdminMainLayout> {
             ListTile(
               leading: const Icon(Icons.power_settings_new, color: Color(0xFFdc3545)),
               title: const Text('Logout System', style: TextStyle(color: Color(0xFFdc3545), fontWeight: FontWeight.bold, fontSize: 14)),
-              onTap: () {
-                _storage.deleteAll(); 
-                Navigator.pushReplacementNamed(context, AppRoutes.login);
+              onTap: () async {
+                // FIX LOGOUT ADMIN: Gunakan fungsi logout global agar semua storage bersih
+                // dan arahkan ke Login Screen sesuai instruksi terbaru.
+                await getIt<AuthService>().logout(); 
+                if (context.mounted) {
+                  Navigator.pushNamedAndRemoveUntil(
+                    context, 
+                    AppRoutes.login, 
+                    (route) => false // Hapus semua riwayat halaman sebelumnya (bersih total)
+                  );
+                }
               }
             ),
           ],
@@ -146,19 +160,17 @@ class _AdminMainLayoutState extends State<AdminMainLayout> {
       
       body: widget.body,
 
-      // --- BOTTOM NAVIGATION ---
       bottomNavigationBar: Container(
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: const BorderRadius.only(topLeft: Radius.circular(20), topRight: Radius.circular(20)),
           boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 10, offset: const Offset(0, -2))],
         ),
-        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 5), // Padding disesuaikan biar lebih luas
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 5),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceAround,
           children: [
             _buildBottomNavItem(context, Icons.grid_view_rounded, 'Dashboard', AppRoutes.adminDashboard, currentRoute == AppRoutes.adminDashboard, activeColor: const Color(0xFF2a2185)),
-            // FIX: Rute untuk System Logs udah diisi '/admin/logs' dan logic status aktifnya udah nyala
             _buildBottomNavItem(context, Icons.warning_rounded, 'System Logs', '/admin/logs', currentRoute == '/admin/logs', forceIconColor: Colors.amber.shade600),
             _buildBottomNavItem(context, Icons.water_drop_outlined, 'Live Stock', AppRoutes.adminInventory, currentRoute == AppRoutes.adminInventory),
             _buildBottomNavItem(context, Icons.account_circle_outlined, 'My Profile', AppRoutes.adminProfile, currentRoute == AppRoutes.adminProfile),
@@ -190,11 +202,10 @@ class _AdminMainLayoutState extends State<AdminMainLayout> {
     final iconColor = forceIconColor ?? textColor;
     final currentRoute = ModalRoute.of(context)?.settings.name;
     
-    // FIX: Pakai Material + InkWell biar kliknya "Sat Set" dan area kliknya jauh lebih luas
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        borderRadius: BorderRadius.circular(12), // Bikin pinggirannya melengkung pas diklik
+        borderRadius: BorderRadius.circular(12),
         onTap: () {
           if (!isActive && route.isNotEmpty) {
             if (route == AppRoutes.adminDashboard) {
@@ -207,7 +218,7 @@ class _AdminMainLayoutState extends State<AdminMainLayout> {
           }
         },
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6), // Area klik dilebarin
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [

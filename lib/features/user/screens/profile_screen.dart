@@ -1,6 +1,9 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:image_cropper/image_cropper.dart';
 import 'package:path_provider/path_provider.dart'; 
 import '../../../core/service_locator.dart';
 import '../../auth/services/auth_service.dart';
@@ -21,15 +24,24 @@ class _ProfileScreenState extends State<ProfileScreen> {
   String _phone = '-';
   String _joinDate = 'Baru Bergabung';
   File? _profileImage;
+  String? _profileNetImage; 
   bool _isGoogleUser = false; 
   bool _isLoadingSave = false; 
-
+  
+  OverlayEntry? _currentOverlay; 
   final ImagePicker _picker = ImagePicker();
 
   @override
   void initState() {
     super.initState();
     _loadUserData();
+  }
+
+  @override
+  void dispose() {
+    _currentOverlay?.remove();
+    _currentOverlay = null;
+    super.dispose();
   }
 
   String _formatDate(String dateStr) {
@@ -57,6 +69,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
         if (user['created_at'] != null) {
            _joinDate = _formatDate(user['created_at'].toString());
         }
+
+        if (user['profile_picture'] != null && user['profile_picture'].toString().isNotEmpty) {
+          _profileNetImage = user['profile_picture'];
+        }
         
         if (user['profile_picture_local'] != null) {
           final savedFile = File(user['profile_picture_local']);
@@ -65,6 +81,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
           } else {
             _profileImage = null; 
           }
+        } else {
+          _profileImage = null;
         }
       });
     }
@@ -73,20 +91,40 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Future<void> _pickImage() async {
     final XFile? pickedFile = await _picker.pickImage(source: ImageSource.gallery);
     if (pickedFile != null) {
-      final file = File(pickedFile.path);
-      int sizeInBytes = file.lengthSync();
-      double sizeInMb = sizeInBytes / (1024 * 1024);
-      if (sizeInMb > 2) {
+      final int originalSize = await pickedFile.length();
+      if ((originalSize / (1024 * 1024)) > 2) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Waduh Bro! Gambarnya kegedean. Maksimal 2MB ya.'), backgroundColor: Colors.red),
-          );
+          _showFrontSnackBar(context, 'Maksimal upload gambar 2MB ya', false);
         }
-        return;
+        return; 
       }
-      setState(() {
-        _profileImage = file;
-      });
+      
+      CroppedFile? croppedFile = await ImageCropper().cropImage(
+        sourcePath: pickedFile.path,
+        aspectRatio: const CropAspectRatio(ratioX: 1, ratioY: 1), 
+        uiSettings: [
+          AndroidUiSettings(
+            toolbarTitle: 'Pangkas Foto',
+            toolbarColor: const Color(0xFF2563EB),
+            toolbarWidgetColor: Colors.white,
+            initAspectRatio: CropAspectRatioPreset.square,
+            lockAspectRatio: true,
+            aspectRatioPresets: [CropAspectRatioPreset.square],
+          ),
+          IOSUiSettings(
+            title: 'Pangkas Foto',
+            aspectRatioLockEnabled: true,
+            aspectRatioPresets: [CropAspectRatioPreset.square],
+          ),
+        ],
+      );
+
+      if (croppedFile != null) {
+        final file = File(croppedFile.path);
+        setState(() {
+          _profileImage = file;
+        });
+      }
     }
   }
 
@@ -144,7 +182,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               fit: BoxFit.cover,
                               errorBuilder: (context, error, stackTrace) => const Icon(Icons.person, size: 50, color: Colors.white),
                             )
-                          : const Icon(Icons.person, size: 50, color: Colors.white),
+                          : (_profileNetImage != null && _profileNetImage!.startsWith('http')
+                              ? Image.network(
+                                  _profileNetImage!,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (context, error, stackTrace) => const Icon(Icons.person, size: 50, color: Colors.white),
+                                )
+                              : const Icon(Icons.person, size: 50, color: Colors.white)),
                     ),
                   ),
                   Text(_name, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Colors.white)),
@@ -204,6 +248,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   void _showEditProfileModal(BuildContext context) {
+    // FIX 0% KELEMAHAN: Pastikan state _isLoadingSave selalu di-reset ke false saat modal dibuka
+    setState(() => _isLoadingSave = false);
+
     String initialPhone = _phone == 'Belum diatur' ? '' : _phone;
     
     TextEditingController nameController = TextEditingController.fromValue(
@@ -261,7 +308,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                     child: ClipOval(
                                       child: _profileImage != null
                                           ? Image.file(_profileImage!, fit: BoxFit.cover, errorBuilder: (c, e, s) => const Icon(Icons.person, size: 42, color: Color(0xFF2563EB)))
-                                          : const Icon(Icons.person, size: 42, color: Color(0xFF2563EB)),
+                                          : (_profileNetImage != null && _profileNetImage!.startsWith('http')
+                                              ? Image.network(_profileNetImage!, fit: BoxFit.cover, errorBuilder: (c, e, s) => const Icon(Icons.person, size: 42, color: Color(0xFF2563EB)))
+                                              : const Icon(Icons.person, size: 42, color: Color(0xFF2563EB))),
                                     ),
                                   ),
                                   Positioned(
@@ -329,9 +378,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               width: double.infinity,
                               child: ElevatedButton(
                                 onPressed: _isLoadingSave ? null : () async {
+                                  String rawPhone = phoneController.text.trim();
+                                  if (rawPhone.isNotEmpty && !RegExp(r'^[0-9]{10,15}$').hasMatch(rawPhone)) {
+                                    _showFrontSnackBar(context, 'Nomor telepon hanya boleh angka (10-15 digit)!', false);
+                                    return;
+                                  }
+
                                   setModalState(() => _isLoadingSave = true);
+                                  setState(() => _isLoadingSave = true); // Pastikan state utama ter-sync juga
                                   
-                                  String finalPhone = phoneController.text.trim().isEmpty ? 'Belum diatur' : phoneController.text.trim();
+                                  String finalPhone = rawPhone.isEmpty ? 'Belum diatur' : rawPhone;
                                   
                                   final authService = getIt<AuthService>();
                                   final user = authService.currentUser;
@@ -342,10 +398,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                       'phone_number': finalPhone == 'Belum diatur' ? '' : finalPhone,
                                     };
                                     
+                                    String? base64ImageToSend; 
+                                    
                                     if (_profileImage != null) {
-                                      // --- FIX BUG SENJATA MAKAN TUAN ---
-                                      // Cek apakah user BENAR-BENAR milih foto baru, bukan cuma klik Simpan
                                       if (user['profile_picture_local'] != _profileImage!.path) {
+                                        try {
+                                          final bytes = await _profileImage!.readAsBytes();
+                                          base64ImageToSend = 'data:image/png;base64,${base64Encode(bytes)}';
+                                        } catch (e) {}
+
                                         try {
                                           final String? oldPicPath = user['profile_picture_local'];
                                           if (oldPicPath != null && File(oldPicPath).existsSync()) {
@@ -363,22 +424,27 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                           updatedData['profile_picture_local'] = _profileImage!.path; 
                                         }
                                       } else {
-                                        // User gak ganti foto (cuma ganti nama/hp), biarin path lamanya hidup!
                                         updatedData['profile_picture_local'] = _profileImage!.path;
                                       }
                                     }
                                     
                                     final apiResult = await getIt<UserService>().updateProfile(
                                       name: nameController.text, 
-                                      phone: updatedData['phone_number']
+                                      phone: updatedData['phone_number'],
+                                      profilePicture: base64ImageToSend, 
                                     );
 
                                     if (apiResult['success'] == false) {
                                       setModalState(() => _isLoadingSave = false);
+                                      setState(() => _isLoadingSave = false); // Reset saat gagal
                                       if (context.mounted) {
-                                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(apiResult['message']), backgroundColor: Colors.red));
+                                        _showFrontSnackBar(context, apiResult['message'], false);
                                       }
                                       return;
+                                    }
+
+                                    if (base64ImageToSend != null) {
+                                      updatedData['profile_picture'] = base64ImageToSend; 
                                     }
 
                                     await authService.updateUserSession(updatedData);
@@ -389,6 +455,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                       if (updatedData['profile_picture_local'] != null) {
                                         _profileImage = File(updatedData['profile_picture_local']);
                                       }
+                                      if (updatedData['profile_picture'] != null) {
+                                        _profileNetImage = updatedData['profile_picture'];
+                                      }
                                     });
                                   }
 
@@ -397,7 +466,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   }
 
                                   if (context.mounted) {
-                                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Profil berhasil diperbarui!'), backgroundColor: Colors.green));
+                                    // FIX: Reset loading state dan tutup modal dengan aman
+                                    setModalState(() => _isLoadingSave = false);
+                                    setState(() => _isLoadingSave = false);
+                                    _showFrontSnackBar(context, 'Profil berhasil diperbarui!', true);
                                     Navigator.pop(context);
                                   }
                                 },
@@ -425,49 +497,110 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   void _showChangePasswordModal(BuildContext context) {
+    final oldPasswordCtrl = TextEditingController();
+    final newPasswordCtrl = TextEditingController();
+    final confirmPasswordCtrl = TextEditingController();
+    bool isChangingPassword = false;
+
     showDialog(
       context: context,
+      barrierDismissible: false, 
       builder: (context) {
         return Dialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          child: SingleChildScrollView(
-            child: Padding(
-              padding: const EdgeInsets.all(24.0),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          child: StatefulBuilder(
+            builder: (context, setModalState) {
+              return SingleChildScrollView(
+                child: Padding(
+                  padding: const EdgeInsets.all(24.0),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('Ganti Password', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF1E293B))),
-                      GestureDetector(onTap: () => Navigator.pop(context), child: const Icon(Icons.close, color: Colors.grey)),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text('Ganti Password', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF1E293B))),
+                          GestureDetector(
+                            onTap: () => isChangingPassword ? null : Navigator.pop(context), 
+                            child: const Icon(Icons.close, color: Colors.grey)
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 24),
+                      _buildInputLabel('Password Lama'),
+                      _buildTextField(oldPasswordCtrl, isPassword: true, hintText: 'Masukkan password saat ini', enabled: !isChangingPassword),
+                      const SizedBox(height: 16),
+                      _buildInputLabel('Password Baru'),
+                      _buildTextField(newPasswordCtrl, isPassword: true, hintText: 'Min. 6 karakter', enabled: !isChangingPassword),
+                      const SizedBox(height: 16),
+                      _buildInputLabel('Konfirmasi Password Baru'),
+                      _buildTextField(confirmPasswordCtrl, isPassword: true, hintText: 'Ulangi password baru', enabled: !isChangingPassword),
+                      const SizedBox(height: 28),
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton(
+                          onPressed: isChangingPassword ? null : () async {
+                            final oldPass = oldPasswordCtrl.text.trim();
+                            final newPass = newPasswordCtrl.text.trim();
+                            final confirmPass = confirmPasswordCtrl.text.trim();
+
+                            if (oldPass.isEmpty || newPass.isEmpty || confirmPass.isEmpty) {
+                              _showFrontSnackBar(context, 'Semua kolom password wajib diisi!', false);
+                              return;
+                            }
+
+                            if (newPass.length < 6) {
+                              _showFrontSnackBar(context, 'Password baru minimal 6 karakter!', false);
+                              return;
+                            }
+
+                            if (newPass != confirmPass) {
+                              _showFrontSnackBar(context, 'Konfirmasi password tidak cocok!', false);
+                              return;
+                            }
+
+                            setModalState(() => isChangingPassword = true);
+
+                            final authService = getIt<AuthService>();
+                            final userId = authService.currentUser?['id'];
+
+                            if (userId == null) {
+                              setModalState(() => isChangingPassword = false);
+                              _showFrontSnackBar(context, 'Sesi login tidak valid, silakan login ulang.', false);
+                              return;
+                            }
+
+                            final result = await authService.changePassword(
+                              oldPassword: oldPass,
+                              newPassword: newPass,
+                            );
+
+                            setModalState(() => isChangingPassword = false);
+
+                            if (context.mounted) {
+                              if (result['success'] == true) {
+                                _showFrontSnackBar(context, result['message'], true);
+                                Navigator.pop(context); 
+                              } else {
+                                _showFrontSnackBar(context, result['message'], false);
+                              }
+                            }
+                          },
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF2563EB), padding: const EdgeInsets.symmetric(vertical: 16),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)), elevation: 0
+                          ),
+                          child: isChangingPassword 
+                            ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                            : const Text('Simpan Password Baru', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
+                        ),
+                      ),
                     ],
                   ),
-                  const SizedBox(height: 24),
-                  _buildInputLabel('Password Lama'),
-                  _buildTextField(TextEditingController(), isPassword: true, hintText: 'Masukkan password saat ini'),
-                  const SizedBox(height: 16),
-                  _buildInputLabel('Password Baru'),
-                  _buildTextField(TextEditingController(), isPassword: true, hintText: 'Min. 6 karakter'),
-                  const SizedBox(height: 16),
-                  _buildInputLabel('Konfirmasi Password Baru'),
-                  _buildTextField(TextEditingController(), isPassword: true, hintText: 'Ulangi password baru'),
-                  const SizedBox(height: 28),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton(
-                      onPressed: () => Navigator.pop(context),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF2563EB), padding: const EdgeInsets.symmetric(vertical: 16),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)), elevation: 0
-                      ),
-                      child: const Text('Simpan Password Baru', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+                ),
+              );
+            }
           ),
         );
       },
@@ -487,6 +620,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
       obscureText: isPassword,
       enabled: enabled,
       keyboardType: isNumber ? TextInputType.phone : TextInputType.text,
+      inputFormatters: isNumber
+          ? [
+              FilteringTextInputFormatter.digitsOnly,
+              LengthLimitingTextInputFormatter(15),
+            ]
+          : null,
       decoration: InputDecoration(
         hintText: hintText, hintStyle: const TextStyle(color: Color(0xFFCBD5E1), fontSize: 14),
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
@@ -495,5 +634,48 @@ class _ProfileScreenState extends State<ProfileScreen> {
         focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFF2563EB), width: 2)),
       ),
     );
+  }
+
+  void _showFrontSnackBar(BuildContext context, String message, bool isSuccess) {
+    _currentOverlay?.remove(); 
+    _currentOverlay = null;
+    
+    final overlay = Overlay.of(context, rootOverlay: true);
+    
+    final OverlayEntry overlayEntry = OverlayEntry(
+      builder: (context) => Positioned(
+        bottom: MediaQuery.of(context).viewInsets.bottom + 40, 
+        left: 20,
+        right: 20,
+        child: SafeArea(
+          child: Material(
+            color: Colors.transparent,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              decoration: BoxDecoration(
+                color: isSuccess ? Colors.green : Colors.red,
+                borderRadius: BorderRadius.circular(10),
+                boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.2), blurRadius: 8, offset: const Offset(0, 4))],
+              ),
+              child: Text(
+                message,
+                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    _currentOverlay = overlayEntry;
+    overlay.insert(overlayEntry);
+    
+    Future.delayed(const Duration(seconds: 3), () {
+      if (_currentOverlay == overlayEntry) {
+        overlayEntry.remove();
+        _currentOverlay = null;
+      }
+    });
   }
 }

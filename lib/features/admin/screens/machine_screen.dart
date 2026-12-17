@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
-import '../services/admin_service.dart';
-import 'main_layout.dart';
-import 'package:intl/intl.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:geolocator/geolocator.dart'; 
+import '../services/admin_service.dart'; 
+import 'main_layout.dart'; 
 
 class MachineScreen extends StatefulWidget {
   const MachineScreen({super.key});
@@ -15,29 +18,47 @@ class _MachineScreenState extends State<MachineScreen> {
   List<dynamic> _machines = [];
   bool _isLoading = true;
 
-  // --- State buat toggle Form Edit ---
   bool _isFormMode = false;
   String? _editId;
 
-  // --- Controllers form ---
   final TextEditingController _nameCtrl = TextEditingController();
   final TextEditingController _locationCtrl = TextEditingController();
+  final TextEditingController _latCtrl = TextEditingController();
+  final TextEditingController _lngCtrl = TextEditingController();
   String _statusValue = 'OFFLINE';
+  
+  Timer? _refreshTimer;
 
   @override
   void initState() {
     super.initState();
-    _fetchData();
+    _fetchData(showLoading: true);
+    
+    _refreshTimer = Timer.periodic(const Duration(seconds: 3), (timer) {
+      if (!_isFormMode && mounted) {
+        _fetchData(showLoading: false);
+      }
+    });
   }
 
-  Future<void> _fetchData() async {
-    setState(() => _isLoading = true);
+  @override
+  void dispose() {
+    _refreshTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _fetchData({bool showLoading = true}) async {
+    if (showLoading) {
+      setState(() => _isLoading = true);
+    }
+    
     final result = await _adminService.getMachines();
+    
     if (mounted) {
       setState(() {
         if (result['success']) {
           _machines = result['data'] is List ? result['data'] : (result['data']['data'] ?? []);
-        } else {
+        } else if (showLoading) {
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result['message']), backgroundColor: Colors.red));
         }
         _isLoading = false;
@@ -45,16 +66,18 @@ class _MachineScreenState extends State<MachineScreen> {
     }
   }
 
-  // --- LOGIKA CRUD MESIN ---
   void _openEditForm(Map<String, dynamic> data) {
     setState(() {
       _isFormMode = true;
       _editId = data['id'].toString();
       _nameCtrl.text = data['name']?.toString() ?? '';
       _locationCtrl.text = data['location']?.toString() ?? '';
+      _latCtrl.text = data['latitude']?.toString() ?? '';
+      _lngCtrl.text = data['longitude']?.toString() ?? '';
       
-      String currentStatus = data['status']?.toString().toUpperCase() ?? 'OFFLINE';
-      _statusValue = (currentStatus == 'ONLINE' || currentStatus == 'OFFLINE') ? currentStatus : 'OFFLINE';
+      String currentStatus = data['status']?.toString().trim().toUpperCase() ?? 'OFFLINE';
+      // PERBAIKAN DI SINI: Hanya menerima 'ONLINE' atau 'OFFLINE' agar sesuai dengan DropdownMenuItem
+      _statusValue = (currentStatus == 'ONLINE') ? 'ONLINE' : 'OFFLINE';
     });
   }
 
@@ -64,6 +87,8 @@ class _MachineScreenState extends State<MachineScreen> {
       _editId = null;
       _nameCtrl.clear();
       _locationCtrl.clear();
+      _latCtrl.clear();
+      _lngCtrl.clear();
       _statusValue = 'OFFLINE';
     });
   }
@@ -78,7 +103,10 @@ class _MachineScreenState extends State<MachineScreen> {
     Map<String, dynamic> body = {
       'name': _nameCtrl.text,
       'location': _locationCtrl.text,
+      'latitude': _latCtrl.text,
+      'longitude': _lngCtrl.text,
       'status': _statusValue, 
+      'maintenance': _statusValue == 'OFFLINE', 
     };
 
     final result = await _adminService.updateMachine(_editId!, body);
@@ -90,11 +118,23 @@ class _MachineScreenState extends State<MachineScreen> {
       ));
       if (result['success']) {
         _closeForm();
-        _fetchData();
+        _fetchData(showLoading: true);
       } else {
         setState(() => _isLoading = false);
       }
     }
+  }
+
+  String _getDatePart(String? serverTimeStr) {
+    if (serverTimeStr == null || serverTimeStr == '-') return '-';
+    final parts = serverTimeStr.split(',');
+    return parts.isNotEmpty ? parts[0].trim() : serverTimeStr;
+  }
+
+  String _getTimePart(String? serverTimeStr) {
+    if (serverTimeStr == null || serverTimeStr == '-') return '';
+    final parts = serverTimeStr.split(',');
+    return parts.length > 1 ? parts[1].trim() : '';
   }
 
   @override
@@ -106,9 +146,6 @@ class _MachineScreenState extends State<MachineScreen> {
     );
   }
 
-  // ============================================
-  // UI 1: MODE LIST TABEL
-  // ============================================
   Widget _buildListMode() {
     return SingleChildScrollView(
       padding: const EdgeInsets.all(15),
@@ -177,7 +214,6 @@ class _MachineScreenState extends State<MachineScreen> {
                     horizontalInside: BorderSide(color: Colors.grey.shade300),
                     verticalInside: BorderSide(color: Colors.grey.shade300),
                   ),
-                  // FIX UI: Diubah jadi Expanded & TextAlign.center semua
                   columns: const [
                     DataColumn(label: Expanded(child: Text('No', textAlign: TextAlign.center))),
                     DataColumn(label: Expanded(child: Text('Nama\nMesin', textAlign: TextAlign.center))),
@@ -203,17 +239,11 @@ class _MachineScreenState extends State<MachineScreen> {
                     int index = entry.key + 1;
                     var m = entry.value;
                     
-                    String status = m['status']?.toString().toUpperCase() ?? 'OFFLINE';
+                    String status = m['status']?.toString().trim().toUpperCase() ?? 'OFFLINE';
                     Color statusColor = status == 'ONLINE' ? Colors.green : const Color(0xFFdc3545);
 
-                    DateTime? dateHeartbeat;
-                    if (m['last_heartbeat'] != null) {
-                      dateHeartbeat = DateTime.tryParse(m['last_heartbeat'].toString());
-                    }
-                    DateTime? dateRefill;
-                    if (m['last_refill'] != null) {
-                      dateRefill = DateTime.tryParse(m['last_refill'].toString());
-                    }
+                    String heartbeatRaw = m['last_heartbeat']?.toString() ?? '-';
+                    String refillRaw = m['last_refill']?.toString() ?? '-';
 
                     return DataRow(cells: [
                       DataCell(Center(child: Text(index.toString(), style: const TextStyle(color: Colors.grey)))),
@@ -227,23 +257,25 @@ class _MachineScreenState extends State<MachineScreen> {
                         )
                       )),
                       DataCell(Center(child: Text(m['api_key']?.toString() ?? '-', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF1a56db))))),
+                      
                       DataCell(Center(
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            Text(dateHeartbeat != null ? DateFormat('dd MMM yyyy').format(dateHeartbeat) : '-', textAlign: TextAlign.center, style: const TextStyle(color: Colors.grey, fontSize: 10, fontWeight: FontWeight.w600)),
+                            Text(_getDatePart(heartbeatRaw), textAlign: TextAlign.center, style: const TextStyle(color: Colors.grey, fontSize: 10, fontWeight: FontWeight.w600)),
                             const SizedBox(height: 2),
-                            Text(dateHeartbeat != null ? DateFormat('HH:mm').format(dateHeartbeat) : '-', textAlign: TextAlign.center, style: const TextStyle(fontSize: 10, color: Colors.grey)),
+                            Text(_getTimePart(heartbeatRaw), textAlign: TextAlign.center, style: const TextStyle(fontSize: 10, color: Colors.grey)),
                           ],
                         )
                       )),
+                      
                       DataCell(Center(
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            Text(dateRefill != null ? DateFormat('dd MMM yyyy').format(dateRefill) : '-', textAlign: TextAlign.center, style: const TextStyle(color: Colors.grey, fontSize: 10, fontWeight: FontWeight.w600)),
+                            Text(_getDatePart(refillRaw), textAlign: TextAlign.center, style: const TextStyle(color: Colors.grey, fontSize: 10, fontWeight: FontWeight.w600)),
                             const SizedBox(height: 2),
-                            Text(dateRefill != null ? DateFormat('HH:mm').format(dateRefill) : '-', textAlign: TextAlign.center, style: const TextStyle(fontSize: 10, color: Colors.grey)),
+                            Text(_getTimePart(refillRaw), textAlign: TextAlign.center, style: const TextStyle(fontSize: 10, color: Colors.grey)),
                           ],
                         )
                       )),
@@ -266,9 +298,6 @@ class _MachineScreenState extends State<MachineScreen> {
     );
   }
 
-  // ============================================
-  // UI 2: MODE FORM EDIT
-  // ============================================
   Widget _buildFormMode() {
     return SingleChildScrollView(
       padding: const EdgeInsets.all(15),
@@ -311,27 +340,79 @@ class _MachineScreenState extends State<MachineScreen> {
             ),
             const SizedBox(height: 15),
 
-            const Text('Lokasi Mesin', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF444444))),
+            const Text('Nama Lokasi (Alamat Lengkap)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF444444))),
             const SizedBox(height: 8),
             Container(
               decoration: BoxDecoration(color: Colors.grey.shade50, border: Border.all(color: Colors.grey.shade300), borderRadius: BorderRadius.circular(6)),
               child: TextField(
                 controller: _locationCtrl,
                 style: const TextStyle(fontSize: 14),
-                decoration: InputDecoration(
+                decoration: const InputDecoration(
                   border: InputBorder.none, 
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14), 
+                  contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 14), 
                   isDense: true,
-                  hintText: 'Contoh: Jl. Diponegoro No. 1',
-                  hintStyle: const TextStyle(fontSize: 13, color: Colors.grey),
-                  suffixIcon: IconButton(
-                    icon: const Icon(Icons.location_on, color: Colors.red),
-                    onPressed: () {
-                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Integrasi Google Maps Picker dapat ditambahkan di sini.')));
-                    },
-                  ),
+                  hintText: 'Contoh: Gedung PNB 01',
+                  hintStyle: TextStyle(fontSize: 13, color: Colors.grey),
                 ),
               ),
+            ),
+            const SizedBox(height: 15),
+
+            Container(
+              padding: const EdgeInsets.all(15),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8FAFC),
+                border: Border.all(color: Colors.grey.shade300),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Titik Koordinat Map', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF444444))),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      const Icon(Icons.map, color: Color(0xFF10B981), size: 30),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _latCtrl.text.isEmpty ? 'Belum Diatur' : '${_latCtrl.text}, ${_lngCtrl.text}', 
+                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF1E293B))
+                            ),
+                            const Text('Gunakan peta visual untuk titik yang akurat', style: TextStyle(color: Colors.grey, fontSize: 12)),
+                          ],
+                        ),
+                      ),
+                      ElevatedButton.icon(
+                        onPressed: () async {
+                           final result = await Navigator.push(context, MaterialPageRoute(builder: (_) => InteractiveMapPicker(
+                             initialLat: double.tryParse(_latCtrl.text) ?? -8.7963,
+                             initialLng: double.tryParse(_lngCtrl.text) ?? 115.1765,
+                           )));
+                           
+                           if (result != null && result is Map<String, double>) {
+                             setState(() {
+                               _latCtrl.text = result['lat']!.toStringAsFixed(6);
+                               _lngCtrl.text = result['lng']!.toStringAsFixed(6);
+                             });
+                           }
+                        },
+                        icon: const Icon(Icons.pin_drop, size: 16, color: Colors.white),
+                        label: const Text('Buka Peta', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold)),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF1a56db),
+                          elevation: 0,
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6))
+                        ),
+                      )
+                    ],
+                  )
+                ]
+              )
             ),
             const SizedBox(height: 15),
 
@@ -376,6 +457,264 @@ class _MachineScreenState extends State<MachineScreen> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class InteractiveMapPicker extends StatefulWidget {
+  final double initialLat;
+  final double initialLng;
+
+  const InteractiveMapPicker({super.key, required this.initialLat, required this.initialLng});
+
+  @override
+  State<InteractiveMapPicker> createState() => _InteractiveMapPickerState();
+}
+
+class _InteractiveMapPickerState extends State<InteractiveMapPicker> {
+  late LatLng _currentCenter;
+  final MapController _mapController = MapController();
+  bool _isLocating = false;
+  
+  LatLng? _myLocation;
+  StreamSubscription<Position>? _positionStream;
+  
+  @override
+  void initState() {
+    super.initState();
+    _currentCenter = LatLng(widget.initialLat, widget.initialLng);
+    _checkInitialPermissions();
+  }
+
+  @override
+  void dispose() {
+    _positionStream?.cancel(); 
+    super.dispose();
+  }
+
+  Future<void> _checkInitialPermissions() async {
+    bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
+    if (!serviceEnabled) return;
+    
+    LocationPermission permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.whileInUse || permission == LocationPermission.always) {
+      _startTrackingGPS();
+    }
+  }
+
+  void _startTrackingGPS() {
+    _positionStream ??= Geolocator.getPositionStream(
+      locationSettings: const LocationSettings(
+        accuracy: LocationAccuracy.high,
+        distanceFilter: 2, 
+      ),
+    ).listen((Position position) {
+      if (mounted) {
+        setState(() {
+          _myLocation = LatLng(position.latitude, position.longitude);
+        });
+      }
+    });
+  }
+
+  Future<void> _moveToCurrentLocation() async {
+    setState(() => _isLocating = true);
+    try {
+      bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!serviceEnabled) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('GPS belum diaktifkan di HP Anda.')));
+        return;
+      }
+
+      LocationPermission permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+        if (permission == LocationPermission.denied) {
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Izin lokasi ditolak.')));
+          return;
+        }
+      }
+
+      if (permission == LocationPermission.deniedForever) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Izin lokasi ditolak permanen. Cek pengaturan aplikasi HP.')));
+        return;
+      }
+
+      _startTrackingGPS();
+
+      Position position = await Geolocator.getCurrentPosition(desiredAccuracy: LocationAccuracy.high);
+      LatLng myLocation = LatLng(position.latitude, position.longitude);
+
+      setState(() {
+        _myLocation = myLocation;
+      });
+
+      _mapController.move(myLocation, 17.0);
+      
+    } catch (e) {
+      String errorMsg = e.toString();
+      if (errorMsg.toLowerCase().contains('permission')) {
+        errorMsg = 'WAJIB tambahkan izin lokasi di AndroidManifest.xml';
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Gagal mengambil lokasi: $errorMsg', style: const TextStyle(fontWeight: FontWeight.bold)),
+            backgroundColor: Colors.red,
+            duration: const Duration(seconds: 10),
+          )
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isLocating = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Tentukan Titik Koordinat', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        backgroundColor: Colors.white,
+        foregroundColor: Colors.black,
+        elevation: 0,
+        centerTitle: true,
+      ),
+      body: Stack(
+        children: [
+          FlutterMap(
+            mapController: _mapController,
+            options: MapOptions(
+              initialCenter: _currentCenter,
+              initialZoom: 16.0,
+              onPositionChanged: (dynamic position, bool hasGesture) {
+                if (position.center != null) {
+                  setState(() {
+                    _currentCenter = position.center;
+                  });
+                }
+              },
+            ),
+            children: [
+              TileLayer(
+                urlTemplate: 'https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',
+                userAgentPackageName: 'com.watercharger.app',
+              ),
+              if (_myLocation != null)
+                MarkerLayer(
+                  markers: [
+                    Marker(
+                      point: _myLocation!,
+                      width: 50,
+                      height: 50,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF2563EB).withOpacity(0.2),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Center(
+                          child: Container(
+                            width: 20,
+                            height: 20,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF2563EB),
+                              shape: BoxShape.circle,
+                              border: Border.all(color: Colors.white, width: 3),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withOpacity(0.2),
+                                  blurRadius: 6,
+                                  offset: const Offset(0, 2),
+                                )
+                              ]
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+          
+          Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF1E293B),
+                    borderRadius: BorderRadius.circular(20),
+                    boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.2), blurRadius: 10, offset: const Offset(0, 4))]
+                  ),
+                  child: Text(
+                    '${_currentCenter.latitude.toStringAsFixed(6)}, ${_currentCenter.longitude.toStringAsFixed(6)}', 
+                    style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w800, letterSpacing: 0.5)
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Icon(Icons.location_on, size: 52, color: Color(0xFFDC2626)),
+                const SizedBox(height: 52), 
+              ],
+            ),
+          ),
+
+          Positioned(
+            top: 20,
+            right: 20,
+            child: FloatingActionButton(
+              heroTag: 'btnLocation',
+              onPressed: _isLocating ? null : _moveToCurrentLocation,
+              backgroundColor: Colors.white,
+              child: _isLocating 
+                  ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.my_location, color: Color(0xFF2563EB)),
+            ),
+          ),
+          
+          Positioned(
+            bottom: 30,
+            left: 20,
+            right: 20,
+            child: Container(
+              padding: const EdgeInsets.all(24),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(20),
+                boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.08), blurRadius: 25, offset: const Offset(0, 10))],
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.touch_app, color: Color(0xFF64748B), size: 28),
+                  const SizedBox(height: 10),
+                  const Text('Geser layar untuk memindahkan peta dan menentukan lokasi presisi mesin.', textAlign: TextAlign.center, style: TextStyle(color: Color(0xFF64748B), fontSize: 13, height: 1.5)),
+                  const SizedBox(height: 20),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      onPressed: () {
+                        Navigator.pop(context, {'lat': _currentCenter.latitude, 'lng': _currentCenter.longitude});
+                      },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF10B981),
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                      child: const Text('Simpan Lokasi Ini', style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold)),
+                    ),
+                  )
+                ],
+              ),
+            ),
+          )
+        ],
       ),
     );
   }

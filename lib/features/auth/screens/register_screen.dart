@@ -1,4 +1,7 @@
+// File: lib/features/auth/screens/register_screen.dart
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../../core/service_locator.dart';
 import '../services/auth_service.dart';
 
@@ -14,7 +17,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
   bool _obscureConfirmPassword = true;
   bool _isLoading = false;
 
-  // --- JURUS GEMBOK FORM: Master key buat ngecek semua inputan ---
   final _formKey = GlobalKey<FormState>();
 
   final TextEditingController _nameController = TextEditingController();
@@ -24,12 +26,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final TextEditingController _confirmPasswordController = TextEditingController();
 
   Future<void> _handleRegister() async {
-    // 1. Cek validasi form (Email, Pass minimal 6, Nama)
     if (!_formKey.currentState!.validate()) {
-      return; // Stop di sini kalau ada yang merah-merah bre
+      return; 
     }
 
-    // 2. Cek kecocokan password
     if (_passwordController.text != _confirmPasswordController.text) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Konfirmasi password tidak cocok!'), backgroundColor: Colors.red),
@@ -41,9 +41,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
     final authService = getIt<AuthService>();
     final result = await authService.registerUser(
-      name: _nameController.text,
-      email: _emailController.text,
-      phone: _phoneController.text,
+      name: _nameController.text.trim(),
+      email: _emailController.text.trim(),
+      phone: _phoneController.text.trim(),
       password: _passwordController.text,
       passwordConfirmation: _confirmPasswordController.text,
     );
@@ -55,7 +55,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(result['message']), backgroundColor: Colors.green),
         );
-        Navigator.pop(context); // Kembali ke halaman Login
+        Navigator.pop(context); 
       }
     } else {
       if (mounted) {
@@ -92,7 +92,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 30, offset: const Offset(0, 8)),
                   ],
                 ),
-                // --- BUNGKUS PAKE FORM: Biar validator-nya aktif ---
                 child: Form(
                   key: _formKey,
                   child: Column(
@@ -140,9 +139,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         keyboardType: TextInputType.emailAddress,
                         validator: (value) {
                           if (value == null || value.isEmpty) return 'Email wajib diisi bre!';
-                          // REGEX SAKTI: Cek format email standard
-                          final emailRegex = RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$');
-                          if (!emailRegex.hasMatch(value)) return 'Email lu gak valid, harus ada @-nya bre!';
+                          final emailRegex = RegExp(r'^[a-zA-Z0-9._%+-]+@(gmail\.com|yahoo\.com|email\.com|hotmail\.com|outlook\.com|icloud\.com)$', caseSensitive: false);
+                          if (!emailRegex.hasMatch(value)) return 'Gunakan email resmi (gmail.com, yahoo.com, dll)!';
                           return null;
                         }
                       ),
@@ -154,7 +152,15 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         hintText: '08xxxxxxxxxx (Opsional)', 
                         icon: Icons.phone_outlined, 
                         keyboardType: TextInputType.phone,
-                        validator: (value) => null // Opsional: gak perlu dicek bre
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                          LengthLimitingTextInputFormatter(15),
+                        ],
+                        validator: (value) {
+                          if (value == null || value.trim().isEmpty) return null;
+                          if (value.trim().length < 10) return 'Nomor telepon minimal 10 angka!';
+                          return null;
+                        },
                       ),
                       const SizedBox(height: 15),
 
@@ -227,18 +233,19 @@ class _RegisterScreenState extends State<RegisterScreen> {
     );
   }
 
-  // --- UPDATE: Sekarang nerima validator ---
   Widget _buildTextField({
     required TextEditingController controller, 
     required String hintText, 
     required IconData icon, 
     TextInputType keyboardType = TextInputType.text,
+    List<TextInputFormatter>? inputFormatters,
     String? Function(String?)? validator,
   }) {
     return TextFormField(
       controller: controller,
       keyboardType: keyboardType,
-      validator: validator, // Tempel validator-nya di sini
+      inputFormatters: inputFormatters,
+      validator: validator, 
       style: const TextStyle(fontSize: 15),
       decoration: InputDecoration(
         hintText: hintText,
@@ -254,7 +261,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
     );
   }
 
-  // --- UPDATE: Sekarang nerima validator ---
   Widget _buildPasswordField({
     required TextEditingController controller, 
     required String hintText, 
@@ -265,7 +271,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     return TextFormField(
       controller: controller,
       obscureText: obscure,
-      validator: validator, // Tempel validator-nya di sini
+      validator: validator, 
       style: const TextStyle(fontSize: 15),
       decoration: InputDecoration(
         hintText: hintText,

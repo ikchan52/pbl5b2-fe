@@ -35,7 +35,17 @@ android {
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.
             signingConfig = signingConfigs.getByName("debug")
+            
+            // OPTIMASI: Buang kode dan resource bawaan yang ngga kepake di aplikasi
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
+    }
+
+    // FIX: Matikan Linting biar ngga nyangkut di proses pengecekan plugin Midtrans
+    lint {
+        checkReleaseBuilds = false
     }
 }
 

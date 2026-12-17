@@ -10,11 +10,13 @@ dependencies:
   flutter:
     sdk: flutter
   cupertino_icons: ^1.0.8
+  google_fonts: ^6.2.1
   path: ^1.9.1
   http: ^1.6.0
   get_it: ^9.2.1
   flutter_secure_storage: ^10.0.0
   image_picker: ^1.2.2
+  image_cropper: ^8.0.2 # FIX: Tambahan library buat potong foto
   google_sign_in: ^6.2.1
   midtrans_sdk: ^1.2.0
   mobile_scanner: ^5.1.1 # INI TAMBAHAN BUAT KAMERA QR
@@ -22,8 +24,11 @@ dependencies:
   intl: ^0.20.2
   qr_flutter: ^4.1.0
   shared_preferences: ^2.5.5
-  flutter_native_splash: ^2.4.7
   path_provider: ^2.1.6
+  url_launcher: ^6.3.2
+  flutter_map: ^8.3.1
+  latlong2: ^0.10.1
+  geolocator: ^14.0.3
 
 dev_dependencies:
   flutter_test:
@@ -47,10 +52,24 @@ flutter:
   - assets/ikonambil.png
   - assets/ikonpilihair.png
   - assets/qris.jpeg
-
-flutter_native_splash:
-  color: "#FFFFFF"
-  image: "assets/logo.jpeg"
-  android_12:
-    image: "assets/logo.jpeg"
-    color: "#FFFFFF"
+  - assets/images/bg1.jpeg
+  - assets/images/bg2.jpeg
+  - assets/images/bg3.jpeg
+  - assets/images/bg4.jpeg
+  - assets/images/shina.png
+  - assets/images/cordelia.png
+  - assets/images/kiba.png
+  - assets/images/bg_char.png
+  - assets/images/bg_login.png
+  - assets/images/carousel_card.png
+  - assets/images/deskripsi.png
+  - assets/images/nama_aplikasi.png
+  - assets/images/tombol_cancel.png
+  - assets/images/tombol_deskripsi.png
+  - assets/images/tombol_keluar.png
+  - assets/images/tombol_keluar_login.png
+  - assets/images/tombol_login.png
+  - assets/images/tombol_login_appbar.png
+  - assets/images/tombol_submit.png
+  - assets/images/tombol_registrasi.png
+  - assets/images/bg_registrasi.png

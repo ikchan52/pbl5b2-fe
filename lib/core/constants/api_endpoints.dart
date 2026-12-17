@@ -1,11 +1,11 @@
 class ApiEndpoints {
   // 🔥 PUSAT KENDALI IP ADDRESS 🔥
-  static const String baseApi = 'http://api.watercharger.my.id/api';
+  static const String baseApi = 'https://pardonless-superthoroughly-santo.ngrok-free.dev/api';
 
   // --- MAPPING DARI SERVER NODE.JS KITA SEKARANG ---
   static const String mesinPing = '$baseApi/mesin/ping';
   static const String mesinAdminRefill = '$baseApi/mesin/admin-refill';
-  static const String refillLogs = '$baseApi/refill-logs';
+  static const String refillLogs = '$baseApi/mesin/refill-logs'; // Fix path sesuai router IoT
   static const String checkVoucherMesin = '$baseApi/mesin/check-voucher';
   
   // Endpoint Auth
@@ -20,10 +20,20 @@ class ApiEndpoints {
   // Endpoint User Features
   static const String userDashboard = '$baseApi/user/dashboard';
   static const String userHistory = '$baseApi/user/history'; 
-  static const String userProfileUpdate = '$baseApi/user/profile/update';
+  static const String userProfileUpdate = '$baseApi/auth/user/profile/update';
+  static const String userPoin = '$baseApi/user/poin';
+  static const String poinHistory = '$baseApi/user/riwayat-poin';
 
-  // 🔥 PUSAT KENDALI MIDTRANS 🔥
-  // Nanti kalau pindah ke Production, tinggal ganti key & hapus tulisan 'sandbox' di URL
+  //  TAMBAHAN WAJIB: ENDPOINT ADMIN
+  static const String adminDashboard = '$baseApi/admin/dashboard';
+  static const String adminMachines = '$baseApi/admin/machines'; // INI YANG BIKIN MESIN LO BISA MUNCUL
+  static const String adminUsers = '$baseApi/admin/users';
+  static const String adminTransactions = '$baseApi/admin/transactions';
+  static const String adminLogs = '$baseApi/admin/logs';
+  static const String adminVouchers = '$baseApi/admin/vouchers';
+  static const String adminWaterInventory = '$baseApi/admin/water_inventory';
+
+  // PUSAT KENDALI MIDTRANS
   static const String midtransServerKey = 'Mid-server-ocnh8JhAFtRNUv7yhA2dDFHE';
   static const String midtransClientKey = 'Mid-client-WmStnHIvSnJt2Slm';
   

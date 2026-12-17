@@ -18,7 +18,7 @@ class _SplashScreenState extends State<SplashScreen> {
   }
 
   Future<void> _checkAuthStatus() async {
-    // Kasih efek nunggu 2 detik biar logo lu sempet keliatan elegan
+    // Waktu tunggu 2 detik untuk menampilkan Tahap 2 (Logo + Loading + Teks PNB)
     await Future.delayed(const Duration(seconds: 2));
 
     if (!mounted) return;
@@ -45,7 +45,7 @@ class _SplashScreenState extends State<SplashScreen> {
         width: double.infinity,
         child: Column(
           children: [
-            const Spacer(), // Dorong elemen ke tengah layar
+            const Spacer(), 
             
             // Logo Aplikasi
             Image.asset(
@@ -66,9 +66,9 @@ class _SplashScreenState extends State<SplashScreen> {
               ),
             ),
             
-            const Spacer(), // Dorong loading ke bagian bawah layar
+            const Spacer(), 
             
-            // Animasi Loading
+            // Animasi Loading Tahap 2
             const CircularProgressIndicator(color: Color(0xFF1D4ED8)),
             const SizedBox(height: 24),
             
@@ -82,7 +82,7 @@ class _SplashScreenState extends State<SplashScreen> {
                 letterSpacing: 0.5,
               ),
             ),
-            const SizedBox(height: 40), // Jarak aman dari ujung bawah HP
+            const SizedBox(height: 40), 
           ],
         ),
       ),

@@ -4,13 +4,16 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:midtrans_sdk/midtrans_sdk.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../core/service_locator.dart';
 import '../../../core/constants/api_endpoints.dart'; 
 import '../../auth/services/auth_service.dart';
 
 class DashboardScreen extends StatefulWidget {
-  const DashboardScreen({super.key});
+  final VoidCallback? onTapPoin;
+  
+  const DashboardScreen({super.key, this.onTapPoin});
 
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
@@ -18,6 +21,8 @@ class DashboardScreen extends StatefulWidget {
 
 class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingObserver {
   List<Map<String, dynamic>> _riwayatTransaksi = [];
+  
+  String _currentPoints = "0";
   
   Timer? _timer;
   Duration _remainingTime = Duration.zero;
@@ -34,9 +39,12 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
   String _pendingVolume = '600';
   String _pendingPrice = '3000';
   String _pendingCode = ''; 
+  String _pendingSnapToken = ''; 
   
-  final String _serverKey = 'Mid-server-ocnh8JhAFtRNUv7yhA2dDFHE'; 
-  final String _clientKey = 'Mid-client-WmStnHIvSnJt2Slm'; 
+  final String _serverKey = ApiEndpoints.midtransServerKey; 
+  final String _clientKey = ApiEndpoints.midtransClientKey; 
+
+  bool _showAllTransactions = false;
 
   @override
   void initState() {
@@ -68,7 +76,6 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
       }
       _loadRiwayatDariServer();
       
-      // Memberi jeda ekstra untuk backend memproses webhook
       if (_pendingOrderId != null) {
         Future.delayed(const Duration(seconds: 3), () {
           if (mounted) _triggerSync();
@@ -81,7 +88,7 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
     _midtrans = await MidtransSDK.init(
       config: MidtransConfig(
         clientKey: _clientKey,
-        merchantBaseUrl: "https://app.sandbox.midtrans.com/", 
+        merchantBaseUrl: ApiEndpoints.midtransMerchantBaseUrl, 
         colorTheme: ColorTheme(
           colorPrimary: Colors.blue,
           colorPrimaryDark: Colors.blue,
@@ -98,6 +105,17 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
     });
   }
 
+  // FIX 0% KELEMAHAN: Helper untuk Header Otorisasi JWT konsisten
+  Future<Map<String, String>> _getAuthHeaders() async {
+    final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString('token') ?? prefs.getString('auth_token') ?? prefs.getString('admin_auth_token') ?? '';
+    return {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      if (token.isNotEmpty) 'Authorization': 'Bearer $token',
+    };
+  }
+
   Future<void> _verifyRealStatus(String orderId) async {
     if (_isCheckingStatus || _deadOrderIds.contains(orderId)) return;
 
@@ -106,7 +124,7 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
 
     try {
       final response = await http.get(
-        Uri.parse('https://api.sandbox.midtrans.com/v2/$orderId/status'),
+        Uri.parse('${ApiEndpoints.midtransApiBaseUrl}v2/$orderId/status'),
         headers: {'Accept': 'application/json', 'Authorization': basicAuth},
       ).timeout(const Duration(seconds: 10)); 
 
@@ -159,9 +177,10 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
       };
       if (midtransData['transaction_time'] != null) bodyData['transaction_time'] = midtransData['transaction_time'];
       
+      final headers = await _getAuthHeaders();
       await http.post(
         Uri.parse(ApiEndpoints.transaksiSimpan),
-        headers: {'Content-Type': 'application/json'},
+        headers: headers,
         body: jsonEncode(bodyData),
       );
     } catch (e) {}
@@ -199,18 +218,35 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
     try {
       final authService = getIt<AuthService>();
       final userId = authService.currentUser?['id'];
+      
       if (userId == null) return;
 
-      final response = await http.get(Uri.parse('${ApiEndpoints.baseApi}/transaksi?user_id=$userId'));
+      final headers = await _getAuthHeaders();
+
+      // Load Poin
+      http.get(
+        Uri.parse(ApiEndpoints.userPoin),
+        headers: headers,
+      ).then((res) {
+        if (res.statusCode == 200 && mounted) {
+          setState(() {
+            _currentPoints = jsonDecode(res.body)['points'].toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (match) => '.');
+          });
+        }
+      });
+
+      // FIX 0% KELEMAHAN: Sertakan header JWT untuk request transaksi
+      final response = await http.get(
+        Uri.parse('${ApiEndpoints.baseApi}/transaksi?user_id=$userId'),
+        headers: headers,
+      );
       
       if (response.statusCode == 200) {
         final List<dynamic> dataJson = jsonDecode(response.body);
-        debugPrint("[DEBUG DATA] API Response: $dataJson"); 
         
         if (mounted) {
           setState(() {
             _riwayatTransaksi = dataJson.map((e) => e as Map<String, dynamic>).toList();
-            
             _riwayatTransaksi.removeWhere((trx) => trx['status'] == 'Pending' && trx['method'].toString().toLowerCase().contains('belum'));
             
             for (var i = 0; i < _riwayatTransaksi.length; i++) {
@@ -219,12 +255,13 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
                   String dateStr = _riwayatTransaksi[i]['date'].toString();
                   if (!dateStr.contains(RegExp(r'(Jan|Feb|Mar|Apr|Mei|Jun|Jul|Ags|Sep|Okt|Nov|Des)'))) { 
                     if (!dateStr.endsWith('Z') && !dateStr.contains('+')) {
-                      dateStr = dateStr.replaceAll(' ', 'T') + 'Z';
+                      dateStr = '${dateStr.replaceAll(' ', 'T')}Z';
                     } else if (dateStr.contains('T') && !dateStr.endsWith('Z') && !dateStr.contains('+')) {
-                      dateStr = dateStr + 'Z';
+                      dateStr = '${dateStr}Z';
                     }
                     
-                    DateTime localDate = DateTime.parse(dateStr).toLocal();
+                    DateTime utcDate = DateTime.parse(dateStr).toUtc();
+                    DateTime localDate = utcDate.add(const Duration(hours: 8)); 
                     
                     final months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Ags', 'Sep', 'Okt', 'Nov', 'Des'];
                     String day = localDate.day.toString().padLeft(2, '0');
@@ -233,11 +270,9 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
                     String hour = localDate.hour.toString().padLeft(2, '0');
                     String minute = localDate.minute.toString().padLeft(2, '0');
                     
-                    _riwayatTransaksi[i]['date'] = '$day $month $year, $hour:$minute';
+                    _riwayatTransaksi[i]['date'] = '$day $month$year, $hour:$minute';
                   }
-                } catch (e) {
-                  // Abaikan kalau string gagal diparse
-                }
+                } catch (e) {}
               }
 
               if (_riwayatTransaksi[i]['status'] == 'Berhasil') continue;
@@ -246,7 +281,6 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
               if (_deadOrderIds.contains(id)) {
                 _riwayatTransaksi[i]['status'] = 'Gagal';
               }
-              // Blok kode 'expiry_time' yang merusak tanggal udah gue hapus total dari sini!
             }
 
             final pendingTrx = _riwayatTransaksi.firstWhere(
@@ -259,6 +293,7 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
               _pendingVolume = pendingTrx['volume']?.toString() ?? '600';
               _pendingPrice = pendingTrx['amount']?.toString().replaceAll(RegExp(r'[^0-9]'), '') ?? '3000';
               _pendingCode = pendingTrx['code']?.toString() ?? '-';
+              _pendingSnapToken = pendingTrx['snap_token']?.toString() ?? '';
 
               if (pendingTrx['expiry_time'] != null) {
                 final expiryVal = pendingTrx['expiry_time'];
@@ -317,9 +352,10 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
   Future<void> _batalkanTransaksiKeServer(String orderId, {bool refresh = true}) async {
     try {
       final authService = getIt<AuthService>();
+      final headers = await _getAuthHeaders();
       await http.post(
         Uri.parse(ApiEndpoints.transaksiSimpan),
-        headers: {'Content-Type': 'application/json'},
+        headers: headers,
         body: jsonEncode({'user_id': authService.currentUser?['id'] ?? 1, 'id': orderId, 'status': 'failed'}),
       );
       if (refresh) _loadRiwayatDariServer();
@@ -441,6 +477,10 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
     final authService = getIt<AuthService>();
     final userName = authService.currentUser?['name'] ?? 'User';
 
+    final displayedTransactions = _showAllTransactions 
+        ? _riwayatTransaksi 
+        : _riwayatTransaksi.take(5).toList();
+
     return Scaffold(
       backgroundColor: const Color(0xFFF9FAFB),
       body: RefreshIndicator(
@@ -453,26 +493,41 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Container(
-                  width: double.infinity, padding: const EdgeInsets.all(32), margin: const EdgeInsets.only(bottom: 32),
+                  width: double.infinity, 
+                  padding: const EdgeInsets.all(24), 
+                  margin: const EdgeInsets.only(bottom: 20),
                   decoration: BoxDecoration(
-                    gradient: const LinearGradient(colors: [Color(0xFF2563EB), Color(0xFFA855F7)], begin: Alignment.topLeft, end: Alignment.bottomRight),
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFF2563EB), Color(0xFFA855F7)], 
+                      begin: Alignment.topLeft, 
+                      end: Alignment.bottomRight
+                    ),
                     borderRadius: BorderRadius.circular(20), 
-                    boxShadow: [BoxShadow(color: const Color(0xFF2563EB).withOpacity(0.4), blurRadius: 25, offset: const Offset(0, 10), spreadRadius: -5)]
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFF2563EB).withOpacity(0.3), 
+                        blurRadius: 20, 
+                        offset: const Offset(0, 8)
+                      )
+                    ]
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Halo, $userName! 👋', style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.bold)),
+                      Text('Halo, $userName! 👋', style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold)),
                       const SizedBox(height: 8),
-                      const Text('Air minum habis? Yuk isi ulang sekarang dengan mudah.', style: TextStyle(color: Colors.white, fontSize: 15, height: 1.4)),
-                      const SizedBox(height: 24),
+                      const Text(
+                        'Air minum habis? Yuk isi ulang sekarang dengan mudah.', 
+                        style: TextStyle(color: Colors.white, fontSize: 14, height: 1.4)
+                      ),
+                      const SizedBox(height: 20),
                       ElevatedButton.icon(
                         onPressed: () => Navigator.pushNamed(context, AppRoutes.pilihAir),
                         icon: const Icon(Icons.water_drop, color: Color(0xFF2563EB), size: 18),
                         label: const Text('Pesan Air Baru', style: TextStyle(color: Color(0xFF2563EB), fontWeight: FontWeight.bold, fontSize: 14)),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: Colors.white, 
-                          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14), 
+                          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12), 
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)), 
                           elevation: 0
                         ),
@@ -481,11 +536,88 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
                   ),
                 ),
 
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(18),
+                  margin: const EdgeInsets.only(bottom: 24),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(0.04), 
+                        blurRadius: 10, 
+                        offset: const Offset(0, 4)
+                      )
+                    ],
+                  ),
+                  child: IntrinsicHeight(
+                    child: Row(
+                      children: [
+                        Expanded(
+                          flex: 3,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const Text('Poin mu adalah :', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF64748B))),
+                              const SizedBox(height: 4),
+                              Text('$_currentPoints poin', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Color(0xFF1E293B))),
+                            ],
+                          ),
+                        ),
+                        VerticalDivider(color: Colors.grey[300], thickness: 1, indent: 4, endIndent: 4),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          flex: 2,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const Text(
+                                'Lihat lebih detail terkait poin disini!', 
+                                style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Color(0xFF64748B))
+                              ),
+                              const SizedBox(height: 8),
+                              SizedBox(
+                                width: double.infinity,
+                                child: ElevatedButton(
+                                  onPressed: widget.onTapPoin,
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: const Color(0xFF2563EB),
+                                    foregroundColor: Colors.white,
+                                    padding: const EdgeInsets.symmetric(vertical: 8),
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                    elevation: 0,
+                                  ),
+                                  child: const Text('Poin', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     const Text('Transaksi Terakhir', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF1E293B))),
-                    GestureDetector(onTap: () {}, child: const Text('Lihat Semua', style: TextStyle(fontSize: 13, color: Color(0xFF2563EB), fontWeight: FontWeight.w600))),
+                    if (_riwayatTransaksi.length > 5)
+                      GestureDetector(
+                        onTap: () {
+                          setState(() {
+                            _showAllTransactions = !_showAllTransactions;
+                          });
+                        }, 
+                        child: Text(
+                          _showAllTransactions ? 'Sembunyikan' : 'Lihat Semua', 
+                          style: const TextStyle(fontSize: 13, color: Color(0xFF2563EB), fontWeight: FontWeight.w600)
+                        )
+                      ),
                   ],
                 ),
                 const SizedBox(height: 16),
@@ -494,12 +626,16 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
                   const Center(child: Padding(padding: EdgeInsets.all(20.0), child: Text('Belum ada transaksi', style: TextStyle(color: Colors.grey))))
                 else
                   Column(
-                    children: _riwayatTransaksi.take(5).map((trx) {
+                    children: displayedTransactions.map((trx) {
                       return _buildTransactionItem(
                         context, 
-                        id: trx['id']?.toString() ?? '-', code: trx['code']?.toString() ?? '-', date: trx['date']?.toString() ?? '-',
-                        status: trx['status']?.toString() ?? 'Unknown', amount: trx['amount']?.toString() ?? '-',
-                        volume: trx['volume']?.toString() ?? '-', method: trx['method']?.toString() ?? 'QRIS', 
+                        id: trx['id']?.toString() ?? '-', 
+                        code: trx['code']?.toString() ?? '-', 
+                        date: trx['date']?.toString() ?? '-',
+                        status: trx['status']?.toString() ?? 'Unknown', 
+                        amount: trx['amount']?.toString() ?? '-',
+                        volume: trx['volume']?.toString() ?? '-', 
+                        method: trx['method']?.toString() ?? 'QRIS', 
                       );
                     }).toList(),
                   ),
@@ -545,7 +681,8 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
     }
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 12), padding: const EdgeInsets.all(16),
+      margin: const EdgeInsets.only(bottom: 12), 
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white, 
         borderRadius: BorderRadius.circular(16), 
@@ -555,7 +692,11 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: iconBgColor, borderRadius: BorderRadius.circular(12)), child: Icon(isSuccess ? Icons.water_drop : (isPending ? Icons.credit_card : Icons.cancel), color: iconColor)),
+          Container(
+            padding: const EdgeInsets.all(12), 
+            decoration: BoxDecoration(color: iconBgColor, borderRadius: BorderRadius.circular(12)), 
+            child: Icon(isSuccess ? Icons.water_drop : (isPending ? Icons.credit_card : Icons.cancel), color: iconColor)
+          ),
           const SizedBox(width: 16),
           Expanded(
             child: Column(
@@ -563,12 +704,19 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
               children: [
                 Text('Isi Ulang $volume ml', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF1E293B))),
                 const SizedBox(height: 4),
-                Text(subtitleText, style: TextStyle(fontSize: 12, color: isPending && id == _pendingOrderId ? const Color(0xFFEF4444) : const Color(0xFF64748B), fontWeight: isPending && id == _pendingOrderId ? FontWeight.bold : FontWeight.normal)),
+                Text(
+                  subtitleText, 
+                  style: TextStyle(
+                    fontSize: 12, 
+                    color: isPending && id == _pendingOrderId ? const Color(0xFFEF4444) : const Color(0xFF64748B), 
+                    fontWeight: isPending && id == _pendingOrderId ? FontWeight.bold : FontWeight.normal
+                  )
+                ),
                 
                 if (isPending && id == _pendingOrderId) ...[
                   const SizedBox(height: 8),
                   GestureDetector(
-                    onTap: () => _lanjutkanPembayaran(_pendingCode), 
+                    onTap: () => _lanjutkanPembayaran(_pendingSnapToken), 
                     child: Row(
                       children: const [
                         Text('Bayar sekarang', style: TextStyle(color: Color(0xFF2563EB), fontWeight: FontWeight.bold, fontSize: 13)),
@@ -581,18 +729,29 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
                   const SizedBox(height: 8),
                   GestureDetector(
                     onTap: () => _showKlaimModal(context, code, volume), 
-                    child: Row(children: const [Text('Pakai Voucher', style: TextStyle(color: Color(0xFF6D28D9), fontWeight: FontWeight.bold, fontSize: 13)), SizedBox(width: 4), Icon(Icons.qr_code_scanner, size: 14, color: Color(0xFF6D28D9))]),
+                    child: Row(
+                      children: const [
+                        Text('Pakai Voucher', style: TextStyle(color: Color(0xFF6D28D9), fontWeight: FontWeight.bold, fontSize: 13)), 
+                        SizedBox(width: 4), 
+                        Icon(Icons.qr_code_scanner, size: 14, color: Color(0xFF6D28D9))
+                      ]
+                    ),
                   ),
                 ]
               ],
             ),
           ),
           Column(
-            crossAxisAlignment: CrossAxisAlignment.end, mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.end, 
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Text(amount, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF1E293B))),
               const SizedBox(height: 6),
-              Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6), decoration: BoxDecoration(color: statusBgColor, borderRadius: BorderRadius.circular(20)), child: Text(displayStatus, style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: statusColor))),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6), 
+                decoration: BoxDecoration(color: statusBgColor, borderRadius: BorderRadius.circular(20)), 
+                child: Text(displayStatus, style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: statusColor))
+              ),
               
               if (isSuccess && code != '-' && code != 'null') ...[
                 const SizedBox(height: 6),

@@ -17,11 +17,16 @@ class _PilihAirScreenState extends State<PilihAirScreen> {
 
   void _updateSummary(int volume) {
     setState(() {
-      if (volume > 1000) {
-        _errorMessage = "⚠️ Melewati batas limit 1000 ml!";
+      // FIX: Ubah batas maksimal jadi 1500 dan minimal jadi 100
+      if (volume > 1500) {
+        _errorMessage = "⚠️ Melewati batas maksimal 1500 ml!";
         _selectedVolume = 0;
         _totalPrice = 0;
-      } else if (volume > 0) {
+      } else if (volume > 0 && volume < 100) {
+        _errorMessage = "⚠️ Minimal pengisian 100 ml!";
+        _selectedVolume = 0;
+        _totalPrice = 0;
+      } else if (volume >= 100) {
         _errorMessage = null;
         _selectedVolume = volume;
         _totalPrice = volume * _pricePerMl;
@@ -61,13 +66,15 @@ class _PilihAirScreenState extends State<PilihAirScreen> {
                     children: [
                       Expanded(
                         child: _buildOptionCard(
-                          volumeLabel: '600 ml', priceLabel: 'Rp 3.000', volumeValue: 600, iconSize: 32,
+                          // FIX: Label diubah jadi Botol, Icon diganti menyesuaikan
+                          volumeLabel: '600 ml', priceLabel: 'Rp 3.000', volumeValue: 600, iconSize: 40, iconData: Icons.local_drink,
                         ),
                       ),
                       const SizedBox(width: 15),
                       Expanded(
                         child: _buildOptionCard(
-                          volumeLabel: '1 Liter', priceLabel: 'Rp 5.000', volumeValue: 1000, iconSize: 42,
+                          // FIX: Label diubah jadi Botol, Icon diganti menyesuaikan dan lebih besar
+                          volumeLabel: '1 Liter', priceLabel: 'Rp 5.000', volumeValue: 1000, iconSize: 55, iconData: Icons.local_drink,
                         ),
                       ),
                     ],
@@ -105,7 +112,8 @@ class _PilihAirScreenState extends State<PilihAirScreen> {
                         ),
                         const SizedBox(height: 8),
                         Text(
-                          _errorMessage ?? 'Maksimal 1000 ml',
+                          // FIX: Update hint batas min max
+                          _errorMessage ?? 'Minimal 100 ml, Maksimal 1500 ml',
                           style: TextStyle(fontSize: 12, color: _errorMessage != null ? const Color(0xFFEF4444) : const Color(0xFF64748B), fontWeight: _errorMessage != null ? FontWeight.bold : FontWeight.normal),
                         ),
                       ],
@@ -152,13 +160,14 @@ class _PilihAirScreenState extends State<PilihAirScreen> {
                           width: double.infinity,
                           height: 56,
                           decoration: BoxDecoration(
-                            gradient: _selectedVolume > 0 ? const LinearGradient(colors: [Color(0xFF2563EB), Color(0xFFA855F7)]) : null,
-                            color: _selectedVolume == 0 ? const Color(0xFFCBD5E1) : null,
+                            gradient: _selectedVolume >= 100 ? const LinearGradient(colors: [Color(0xFF2563EB), Color(0xFFA855F7)]) : null,
+                            color: _selectedVolume < 100 ? const Color(0xFFCBD5E1) : null, // Disable jika kurang dari minimal
                             borderRadius: BorderRadius.circular(12),
-                            boxShadow: _selectedVolume > 0 ? [BoxShadow(color: const Color(0xFF2563EB).withOpacity(0.3), blurRadius: 15, offset: const Offset(0, 6))] : null,
+                            boxShadow: _selectedVolume >= 100 ? [BoxShadow(color: const Color(0xFF2563EB).withOpacity(0.3), blurRadius: 15, offset: const Offset(0, 6))] : null,
                           ),
                           child: ElevatedButton(
-                            onPressed: _selectedVolume > 0 ? () {
+                            // FIX: Disable tombol lanjut jika volume kurang dari batas minimal
+                            onPressed: _selectedVolume >= 100 ? () {
                               Navigator.pushNamed(context, AppRoutes.pembayaran, arguments: {'volume': _selectedVolume, 'price': _totalPrice});
                             } : null,
                             style: ElevatedButton.styleFrom(
@@ -199,7 +208,8 @@ class _PilihAirScreenState extends State<PilihAirScreen> {
     );
   }
 
-  Widget _buildOptionCard({required String volumeLabel, required String priceLabel, required int volumeValue, required double iconSize}) {
+  // FIX: Tambahkan parameter iconData agar icon bisa dikustomisasi menjadi botol
+  Widget _buildOptionCard({required String volumeLabel, required String priceLabel, required int volumeValue, required double iconSize, required IconData iconData}) {
     bool isActive = _selectedVolume == volumeValue;
     return GestureDetector(
       onTap: () {
@@ -217,9 +227,10 @@ class _PilihAirScreenState extends State<PilihAirScreen> {
         ),
         child: Column(
           children: [
-            Icon(Icons.water_drop, color: isActive ? const Color(0xFF2563EB) : const Color(0xFF60A5FA), size: iconSize),
+            // FIX: Gunakan iconData yang dipassing, bukan hardcode Icons.water_drop
+            Icon(iconData, color: isActive ? const Color(0xFF2563EB) : const Color(0xFF60A5FA), size: iconSize),
             const SizedBox(height: 12),
-            Text(volumeLabel, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1E293B))),
+            Text(volumeLabel, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1E293B)), textAlign: TextAlign.center),
             const SizedBox(height: 4),
             Text(priceLabel, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF2563EB))),
           ],
