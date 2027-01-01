@@ -34,8 +34,8 @@ class ApiEndpoints {
   static const String adminWaterInventory = '$baseApi/admin/water_inventory';
 
   // PUSAT KENDALI MIDTRANS
-  static const String midtransServerKey = 'Mid-server-ocnh8JhAFtRNUv7yhA2dDFHE';
-  static const String midtransClientKey = 'Mid-client-WmStnHIvSnJt2Slm';
+  static const String midtransServerKey = 'YOUR_MIDTRANS_SERVER_KEY';
+  static const String midtransClientKey = 'YOUR_MIDTRANS_CLIENT_KEY';
   
   static const String midtransMerchantBaseUrl = 'https://app.sandbox.midtrans.com/';
   static const String midtransApiBaseUrl = 'https://api.sandbox.midtrans.com/';
